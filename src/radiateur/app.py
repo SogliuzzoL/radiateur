@@ -61,7 +61,11 @@ def build_engine(config: AppConfig) -> ThermostatEngine:
     storage = Storage(config.storage.database_path)
     sensor = Dht11Sensor(config.sensor.gpio_pin)
     rf = CodesendTransmitter(config.rf)
-    scanner = ArpScanScanner(timeout_s=config.presence.scan_timeout_s)
+    scanner = ArpScanScanner(
+        timeout_s=config.presence.scan_timeout_s,
+        target_ip=config.presence.phone_ip,
+        target_mac=config.presence.phone_mac,
+    )
     presence = WifiMacPresenceDetector(
         scanner=scanner,
         phone_mac=config.presence.phone_mac,
