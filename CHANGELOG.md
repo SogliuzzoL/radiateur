@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
+### Changed
+
+- Résultats de calibration PID et comparaison des fenêtres PWM documentés.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
