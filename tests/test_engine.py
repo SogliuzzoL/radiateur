@@ -278,6 +278,55 @@ def test_rf_supervision_off_confirms_when_temperature_falls(make_engine, clock, 
     assert supervision["temperature_delta_c"] == -1.0
 
 
+def test_fast_rf_retries_cover_short_on_pulse(make_engine, clock, config):
+    config.rf.retry_count = 3
+    config.rf.retry_interval_s = 20
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+
+    clock.advance(20)
+    engine.tick(clock.now)
+    assert rf.commands[-2:] == ["on", "on"]
+    assert engine.status()["rf_supervision"]["fast_retry_count"] == 1
+
+    clock.advance(20)
+    engine.tick(clock.now)
+    assert engine.status()["rf_supervision"]["fast_retry_count"] == 2
+
+    clock.advance(20)
+    engine.tick(clock.now)
+    assert engine.status()["rf_supervision"]["fast_retry_count"] == 3
+    command_count = len(rf.commands)
+    clock.advance(20)
+    engine.tick(clock.now)
+    assert len(rf.commands) == command_count
+
+
+def test_fast_rf_retries_cover_short_off_pulse(make_engine, clock, config):
+    config.rf.retry_count = 3
+    config.rf.retry_interval_s = 20
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    engine.set_vacation(True)
+    commands_after_off = list(rf.commands)
+    assert commands_after_off[-1] == "off"
+
+    clock.advance(20)
+    engine.tick(clock.now)
+    assert rf.commands[-2:] == ["off", "off"]
+    assert engine.status()["rf_supervision"]["fast_retry_count"] == 1
+    assert engine.status()["rf_supervision"]["retry_count"] == 1
+
+    clock.advance(20)
+    engine.tick(clock.now)
+    assert engine.status()["rf_supervision"]["fast_retry_count"] == 2
+
+
 def test_rf_supervision_off_retries_after_previous_confirmation(make_engine, clock, config):
     engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
     engine.tick(clock.now)

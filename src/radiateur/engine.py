@@ -166,6 +166,8 @@ class ThermostatEngine:
         self._rf_confirmed = False
         self._rf_retry_count = 0
         self._rf_last_retry_at: datetime | None = None
+        self._rf_last_tx_at: datetime | None = None
+        self._rf_fast_retry_count = 0
         self._settings = self._load_settings()
         self._pid = PidController(
             kp=self._settings.pid_kp,
@@ -296,6 +298,44 @@ class ThermostatEngine:
         self._rf_confirmed = False
         self._rf_retry_count = 0
         self._rf_last_retry_at = None
+        self._rf_last_tx_at = now
+        self._rf_fast_retry_count = 0
+
+    def _fast_retry(self, now: datetime, command: str, baseline: float, delta: float) -> bool:
+        if self._rf_fast_retry_count >= self.config.rf.retry_count:
+            return False
+        last_tx = self._rf_last_tx_at or self._rf_command_sent_at or now
+        if (now - last_tx).total_seconds() < self.config.rf.retry_interval_s:
+            return False
+        try:
+            if command == "on":
+                self._rf.send_on()
+            else:
+                self._rf.send_off()
+        except Exception as exc:
+            logger.error("échec du renvoi RF rapide %s : %s", command, exc)
+            self._record_event(now, "rf_error", "Échec d'un renvoi RF rapide")
+            self._rf_last_tx_at = now
+            return True
+        self._rf_fast_retry_count += 1
+        self._rf_retry_count += 1
+        self._rf_last_retry_at = now
+        self._rf_last_tx_at = now
+        self._record_event(
+            now,
+            "rf_retry",
+            f"Signal RF {command.upper()} renvoyé (renvoi rapide "
+            f"{self._rf_fast_retry_count}/{self.config.rf.retry_count})",
+            {
+                "command": command,
+                "temperature": self._temperature,
+                "baseline_temperature": baseline,
+                "delta_c": delta,
+                "retry_count": self._rf_retry_count,
+                "fast_retry": True,
+            },
+        )
+        return True
 
     def _supervise_rf(self, now: datetime) -> None:
         if (
@@ -333,6 +373,8 @@ class ThermostatEngine:
                     },
                 )
                 return
+            if self._fast_retry(now, "on", baseline, delta):
+                return
             if elapsed < window_s:
                 return
             try:
@@ -341,10 +383,12 @@ class ThermostatEngine:
                 logger.error("échec du renvoi RF ON : %s", exc)
                 self._record_event(now, "rf_error", "Échec du renvoi RF ON")
                 self._rf_command_sent_at = now
+                self._rf_last_tx_at = now
                 return
             self._rf_retry_count += 1
             self._rf_last_retry_at = now
             self._rf_command_sent_at = now
+            self._rf_last_tx_at = now
             self._record_event(
                 now,
                 "rf_retry",
@@ -359,6 +403,8 @@ class ThermostatEngine:
             )
             return
 
+        if self._fast_retry(now, "off", baseline, delta):
+            return
         if elapsed < window_s:
             return
         if delta >= threshold:
@@ -368,11 +414,13 @@ class ThermostatEngine:
                 logger.error("échec du renvoi RF OFF : %s", exc)
                 self._record_event(now, "rf_error", "Échec du renvoi RF OFF")
                 self._rf_command_sent_at = now
+                self._rf_last_tx_at = now
                 return
             self._rf_retry_count += 1
             self._rf_last_retry_at = now
             self._rf_baseline_temperature = self._temperature
             self._rf_command_sent_at = now
+            self._rf_last_tx_at = now
             self._rf_confirmed = False
             self._record_event(
                 now,
@@ -746,11 +794,14 @@ class ThermostatEngine:
                     if self._rf_command_sent_at is None
                     else isoformat_seconds(self._rf_command_sent_at),
                     "retry_count": self._rf_retry_count,
+                    "fast_retry_count": self._rf_fast_retry_count,
                     "last_retry_at": None
                     if self._rf_last_retry_at is None
                     else isoformat_seconds(self._rf_last_retry_at),
                     "confirmation_window_s": self.config.rf.confirmation_window_s,
                     "confirmation_delta_c": self.config.rf.confirmation_delta_c,
+                    "retry_interval_s": self.config.rf.retry_interval_s,
+                    "max_fast_retries": self.config.rf.retry_count,
                 },
                 "controller": {
                     "mode": self._settings.controller.value,
