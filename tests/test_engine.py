@@ -327,6 +327,46 @@ def test_fast_rf_retries_cover_short_off_pulse(make_engine, clock, config):
     assert engine.status()["rf_supervision"]["fast_retry_count"] == 2
 
 
+def test_periodic_rf_refresh_resends_current_state(make_engine, clock, config):
+    config.rf.state_refresh_interval_s = 300
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+
+    clock.advance(300)
+    engine.tick(clock.now)
+    assert rf.commands[-2:] == ["on", "on"]
+
+    engine.set_vacation(True)
+    assert rf.commands[-1] == "off"
+    count = len(rf.commands)
+    clock.advance(301)
+    engine.tick(clock.now)
+    assert len(rf.commands) == count + 1
+    assert rf.commands[-1] == "off"
+
+
+def test_off_confirmation_event_not_repeated_every_tick(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    engine.set_vacation(True)
+    sensor.reading = SensorReading(19.0, 50.0)
+    clock.advance(config.rf.confirmation_window_s + 1)
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    confirmed_events = [
+        event for event in engine.events(50) if event["type"] == "rf_confirmed"
+    ]
+    assert len(confirmed_events) == 1
+
+
 def test_rf_supervision_off_retries_after_previous_confirmation(make_engine, clock, config):
     engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
     engine.tick(clock.now)

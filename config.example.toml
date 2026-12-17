@@ -21,6 +21,7 @@ confirmation_window_s = 900
 confirmation_delta_c = 0.5
 retry_interval_s = 20
 retry_count = 3
+state_refresh_interval_s = 300
 
 [presence]
 enabled = true
