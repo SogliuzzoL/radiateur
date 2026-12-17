@@ -23,6 +23,7 @@ radiateur = "radiateur.app:main"
 hardware = [
     "adafruit-blinka>=8.50,<9",
     "adafruit-circuitpython-dht>=4.0,<5",
+    "RPi.GPIO>=0.7.1,<1",
 ]
 
 [dependency-groups]

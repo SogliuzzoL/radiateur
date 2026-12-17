@@ -59,9 +59,11 @@ class ArpScanScanner:
             raise PresenceScanError(f"arp-scan a échoué avec le code {result.returncode}")
         macs: set[str] = set()
         for line in result.stdout.splitlines():
-            parts = line.split()
-            if parts and _MAC_RE.match(parts[0].upper()):
-                macs.add(parts[0].upper())
+            for token in line.split():
+                candidate = token.upper()
+                if _MAC_RE.match(candidate):
+                    macs.add(candidate)
+                    break
         return macs
 
 

@@ -84,8 +84,8 @@ def test_arp_scan_scanner_parses_output(tmp_path: Path):
     script = tmp_path / "arp-scan"
     script.write_text(
         "#!/bin/sh\n"
-        'echo "aa:bb:cc:dd:ee:ff 10.0.0.2"\n'
-        'echo "11:22:33:44:55:66 10.0.0.3"\n'
+        'echo "10.0.0.2\taa:bb:cc:dd:ee:ff\t(Unknown)"\n'
+        'echo "10.0.0.3\t11:22:33:44:55:66\tExample vendor"\n'
         'echo "Interface: eth0"\n',
         encoding="utf-8",
     )

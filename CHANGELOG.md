@@ -6,6 +6,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-17
+
+### Fixed
+
+- Ajout de `RPi.GPIO` à l'extra matériel, requis par Blinka pour le DHT11 sur la Raspberry Pi.
+- Parseur `arp-scan` : lecture de la MAC dans les colonnes de sortie réelles (IP, MAC, constructeur).
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
