@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+config.local.toml
+*.local.toml
 *.pem
 *.key
 
@@ -21,6 +23,7 @@ dist/
 htmlcov/
 
 # Données locales et journaux
+data/
 *.db
 *.sqlite
 *.sqlite3
