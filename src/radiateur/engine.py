@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .config import AppConfig, SleepSlot
-from .models import Mode, PresenceOverride, SleepOverride
+from .controller import PidController, PwmScheduler
+from .models import ControllerMode, Mode, PresenceOverride, SleepOverride
 from .presence import PresenceDetector
 from .rf import RfTransmitter
 from .sensor import ReadingSmoother, Sensor
@@ -49,14 +50,24 @@ class RuntimeSettings:
     vacation_end: datetime | None = None
     presence_override: PresenceOverride = PresenceOverride.AUTO
     sleep_override: SleepOverride = SleepOverride.AUTO
+    controller: ControllerMode = ControllerMode.HYSTERESIS
+    pid_kp: float = 0.3
+    pid_ki: float = 0.01
+    pid_kd: float = 0.0
+    pid_period_s: float = 900.0
 
     @classmethod
     def from_config(cls, config: AppConfig) -> RuntimeSettings:
         thermostat = config.thermostat
+        pid = config.pid
         return cls(
             present_setpoint_c=thermostat.present_setpoint_c,
             absent_setpoint_c=thermostat.absent_setpoint_c,
             sleep_setpoint_c=thermostat.sleep_setpoint_c,
+            pid_kp=pid.kp,
+            pid_ki=pid.ki,
+            pid_kd=pid.kd,
+            pid_period_s=pid.period_s,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -70,6 +81,11 @@ class RuntimeSettings:
             else isoformat_seconds(self.vacation_end),
             "presence_override": self.presence_override.value,
             "sleep_override": self.sleep_override.value,
+            "controller": self.controller.value,
+            "pid_kp": self.pid_kp,
+            "pid_ki": self.pid_ki,
+            "pid_kd": self.pid_kd,
+            "pid_period_s": self.pid_period_s,
         }
 
     @classmethod
@@ -92,6 +108,13 @@ class RuntimeSettings:
             sleep_override=SleepOverride(
                 data.get("sleep_override", defaults.sleep_override.value)
             ),
+            controller=ControllerMode(
+                data.get("controller", defaults.controller.value)
+            ),
+            pid_kp=float(data.get("pid_kp", defaults.pid_kp)),
+            pid_ki=float(data.get("pid_ki", defaults.pid_ki)),
+            pid_kd=float(data.get("pid_kd", defaults.pid_kd)),
+            pid_period_s=float(data.get("pid_period_s", defaults.pid_period_s)),
         )
 
 
@@ -140,6 +163,13 @@ class ThermostatEngine:
         self._rf_retry_count = 0
         self._rf_last_retry_at: datetime | None = None
         self._settings = self._load_settings()
+        self._pid = PidController(
+            kp=self._settings.pid_kp,
+            ki=self._settings.pid_ki,
+            kd=self._settings.pid_kd,
+        )
+        self._pwm = PwmScheduler(period_s=self._settings.pid_period_s)
+        self._pid_setpoint: float | None = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -473,6 +503,15 @@ class ThermostatEngine:
 
         desired = False
         reason = "startup"
+        pid_eligible = not (
+            self._startup_off_pending
+            or self._sensor_fault
+            or self._temperature is None
+            or mode is Mode.VACATION
+            or setpoint is None
+            or self._overheat_lock
+            or self._max_duration_lock
+        )
         if self._startup_off_pending:
             reason = "startup"
         elif self._sensor_fault:
@@ -485,7 +524,16 @@ class ThermostatEngine:
             reason = "overheat"
         elif self._max_duration_lock:
             reason = "max_duration_lock"
+        elif self._settings.controller is ControllerMode.PID:
+            if self._pid_setpoint != setpoint:
+                self._reset_pid_state()
+                self._pid_setpoint = setpoint
+            duty = self._pid.update(now, setpoint, self._temperature)
+            desired = self._pwm.update(now, duty)
+            reason = f"pid:{mode.value}"
         else:
+            if self._pid_setpoint is not None:
+                self._reset_pid_state()
             hysteresis = self.config.thermostat.hysteresis_c
             lower = setpoint - hysteresis / 2.0
             upper = setpoint + hysteresis / 2.0
@@ -501,9 +549,17 @@ class ThermostatEngine:
             elif not desired and self._heater_on:
                 reason = f"{mode.value}:at_setpoint"
 
+        if self._settings.controller is ControllerMode.PID and not pid_eligible:
+            self._reset_pid_state()
+
         self._last_reason = reason
         self._apply_heater(now, desired, mode, setpoint, reason)
         self._supervise_rf(now)
+
+    def _reset_pid_state(self) -> None:
+        self._pid.reset()
+        self._pwm.reset()
+        self._pid_setpoint = None
 
     # ------------------------------------------------------------------ history
     def record_measurement(self, now: datetime | None = None) -> None:
@@ -687,6 +743,21 @@ class ThermostatEngine:
                     "confirmation_window_s": self.config.rf.confirmation_window_s,
                     "confirmation_delta_c": self.config.rf.confirmation_delta_c,
                 },
+                "controller": {
+                    "mode": self._settings.controller.value,
+                    "pid": {
+                        "kp": self._settings.pid_kp,
+                        "ki": self._settings.pid_ki,
+                        "kd": self._settings.pid_kd,
+                        "period_s": self._settings.pid_period_s,
+                        "integral": round(self._pid.integral, 4),
+                        "duty": round(self._pid.last_duty, 4),
+                        "error_c": round(self._pid.last_error, 2),
+                        "scheduled_duty": round(self._pwm.duty, 4),
+                        "scheduled_on_s": round(self._pwm.scheduled_on_s, 1),
+                        "elapsed_in_period_s": round(self._pwm.elapsed_s(now), 1),
+                    },
+                },
             }
 
     def _validate_setpoint(self, value: float) -> float:
@@ -767,6 +838,56 @@ class ThermostatEngine:
             self._save_settings()
             self._record_event(now, "sleep_override", f"Sommeil forcé : {parsed.value}")
             self._evaluate(now)
+            return self.status()
+
+    def set_control(
+        self,
+        controller: ControllerMode | str | None = None,
+        kp: float | None = None,
+        ki: float | None = None,
+        kd: float | None = None,
+        period_s: float | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            update: dict[str, Any] = {}
+            if controller is not None:
+                parsed = ControllerMode(controller)
+                self._settings.controller = parsed
+                update["controller"] = parsed.value
+            if kp is not None:
+                value = float(kp)
+                if not 0 <= value <= 10:
+                    raise ValueError("kp doit être entre 0 et 10")
+                self._settings.pid_kp = value
+                self._pid.kp = value
+                update["kp"] = value
+            if ki is not None:
+                value = float(ki)
+                if not 0 <= value <= 10:
+                    raise ValueError("ki doit être entre 0 et 10")
+                self._settings.pid_ki = value
+                self._pid.ki = value
+                update["ki"] = value
+            if kd is not None:
+                value = float(kd)
+                if not 0 <= value <= 10:
+                    raise ValueError("kd doit être entre 0 et 10")
+                self._settings.pid_kd = value
+                self._pid.kd = value
+                update["kd"] = value
+            if period_s is not None:
+                value = float(period_s)
+                if not 300 <= value <= 7200:
+                    raise ValueError("period_s doit être entre 300 et 7200")
+                self._settings.pid_period_s = value
+                self._pwm.configure(value)
+                update["period_s"] = value
+            if update:
+                self._reset_pid_state()
+                self._save_settings()
+                self._record_event(now, "control_updated", "Régulation mise à jour", update)
+                self._evaluate(now)
             return self.status()
 
     def reset_max_duration_lock(self) -> dict[str, Any]:

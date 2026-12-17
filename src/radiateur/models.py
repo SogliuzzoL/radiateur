@@ -25,6 +25,11 @@ class SleepOverride(StrEnum):
     AWAKE = "awake"
 
 
+class ControllerMode(StrEnum):
+    HYSTERESIS = "hysteresis"
+    PID = "pid"
+
+
 @dataclass(frozen=True)
 class SensorReading:
     temperature: float
