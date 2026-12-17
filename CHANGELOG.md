@@ -6,6 +6,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 ### Added
 
 - Fenêtre PWM glissante (`pwm_mode = "sliding"`) sélectionnable dans l'UI et l'API, en complément de la fenêtre fixe.

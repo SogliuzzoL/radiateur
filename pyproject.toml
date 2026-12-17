@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "radiateur"
-version = "0.4.2"
+version = "0.5.0"
 description = "Raspberry Pi thermostat driving a 433 MHz heater"
 readme = "README.md"
 requires-python = ">=3.11"
