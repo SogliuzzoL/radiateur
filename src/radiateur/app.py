@@ -65,6 +65,7 @@ def build_engine(config: AppConfig) -> ThermostatEngine:
         timeout_s=config.presence.scan_timeout_s,
         target_ip=config.presence.phone_ip,
         target_mac=config.presence.phone_mac,
+        target_interface=config.presence.phone_interface,
     )
     presence = WifiMacPresenceDetector(
         scanner=scanner,
