@@ -27,6 +27,8 @@ class RfConfig(BaseModel):
     repeats: int = Field(default=5, ge=1, le=20)
     repeat_delay_s: float = Field(default=0.2, ge=0, le=2)
     command_timeout_s: float = Field(default=5.0, gt=0)
+    confirmation_window_s: float = Field(default=900.0, ge=60)
+    confirmation_delta_c: float = Field(default=0.5, ge=0.1, le=3.0)
 
     @model_validator(mode="after")
     def _different_codes(self) -> RfConfig:

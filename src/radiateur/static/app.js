@@ -109,6 +109,22 @@ function renderStatus(status) {
       : Number(status.target_setpoint).toFixed(1);
   const reason = REASON_LABELS[status.reason] || status.reason || "--";
   $("status-detail").textContent = `Régulation : ${reason}`;
+  const rf = status.rf_supervision || {};
+  let rfText = "Signal RF : --";
+  if (rf.command) {
+    const cmd = rf.command === "on" ? "ALLUMAGE" : "ARRÊT";
+    const delta =
+      rf.temperature_delta_c === null || rf.temperature_delta_c === undefined
+        ? ""
+        : ` (Δ ${rf.temperature_delta_c >= 0 ? "+" : ""}${Number(rf.temperature_delta_c).toFixed(2)} °C)`;
+    let state = "";
+    if (rf.confirmed === true) state = "confirmé par la température";
+    else if (rf.confirmed === false) state = "en attente de confirmation";
+    else state = "en cours de vérification";
+    const retries = rf.retry_count ? ` · renvoyé ${rf.retry_count} fois` : "";
+    rfText = `Signal RF ${cmd} : ${state}${delta}${retries}`;
+  }
+  $("rf-supervision").textContent = rfText;
   $("last-reading").textContent = status.last_valid_reading_at
     ? `Dernière lecture : ${formatDateTime(status.last_valid_reading_at)}`
     : "Aucune lecture valide pour le moment";
@@ -202,12 +218,17 @@ async function renderEvents() {
       time.textContent = formatDateTime(event.ts);
       const span = document.createElement("span");
       span.textContent = event.message;
-      if (event.type === "heater_on" || event.type === "overheat") {
+      if (
+        event.type === "heater_on" ||
+        event.type === "overheat" ||
+        event.type === "rf_retry"
+      ) {
         span.className = "event-on";
       } else if (
         event.type === "heater_off" ||
         event.type === "sensor_restored" ||
-        event.type === "safety_reset"
+        event.type === "safety_reset" ||
+        event.type === "rf_confirmed"
       ) {
         span.className = "event-safe";
       }
