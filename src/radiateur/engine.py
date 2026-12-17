@@ -479,6 +479,18 @@ class ThermostatEngine:
             self._storage.close()
 
     # ------------------------------------------------------------------ API data
+    def now(self) -> datetime:
+        return self._clock()
+
+    def history(self, hours: int) -> list[dict[str, Any]]:
+        with self._lock:
+            since = self._clock() - timedelta(hours=hours)
+            return self._storage.measurements_since(since)
+
+    def events(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._storage.recent_events(limit)
+
     def status(self) -> dict[str, Any]:
         with self._lock:
             now = self._clock()

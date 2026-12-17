@@ -1,0 +1,27 @@
+[Unit]
+Description=Radiateur thermostat
+Documentation=https://github.com/SogliuzzoL/radiateur
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=radiateur
+Group=radiateur
+SupplementaryGroups=gpio
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+WorkingDirectory=/opt/radiateur
+Environment=RADIATEUR_CONFIG=/etc/radiateur/config.toml
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/radiateur/.venv/bin/python -m radiateur
+Restart=on-failure
+RestartSec=5
+StateDirectory=radiateur
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

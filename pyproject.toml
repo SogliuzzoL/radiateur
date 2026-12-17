@@ -16,6 +16,9 @@ dependencies = [
     "uvicorn>=0.30,<1",
 ]
 
+[project.scripts]
+radiateur = "radiateur.app:main"
+
 [project.optional-dependencies]
 hardware = [
     "adafruit-blinka>=8.50,<9",
