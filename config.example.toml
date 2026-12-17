@@ -24,6 +24,7 @@ confirmation_delta_c = 0.5
 enabled = true
 phone_mac = "AA:BB:CC:DD:EE:FF"
 phone_ip = "192.0.2.42"
+phone_interface = "wlan0"
 check_interval_s = 30
 absent_grace_s = 300
 scan_timeout_s = 20

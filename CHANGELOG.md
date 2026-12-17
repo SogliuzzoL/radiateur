@@ -6,6 +6,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+### Fixed
+
+- Présence : utilisation d'`arping` ciblé sur l'IP du téléphone avant le repli `arp-scan --localnet`, plus fiable face à la veille Wi-Fi Android.
+
 ## [0.4.1] - 2026-12-17
 
 ### Fixed
