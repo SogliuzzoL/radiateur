@@ -6,6 +6,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 ### Added
 
 - Supervision RF par la température : renvoi du signal ON si la température ne monte pas assez vite, renvoi du signal OFF si elle continue de monter après l'arrêt, confirmation, compteur de renvois et événements dédiés.
