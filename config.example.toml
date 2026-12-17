@@ -1,0 +1,45 @@
+# Exemple de configuration locale. Copier vers config.local.toml et remplacer les valeurs.
+# Ne jamais committer la configuration réelle : elle contient MAC, codes RF et chemins locaux.
+
+log_level = "INFO"
+
+[sensor]
+gpio_pin = 4
+read_interval_s = 12
+median_window = 3
+offset_c = 0.0
+failure_timeout_s = 180
+
+[rf]
+codesend_path = "/opt/radiateur/bin/codesend"
+on_code = 1111111111
+off_code = 2222222222
+repeats = 5
+repeat_delay_s = 0.2
+command_timeout_s = 5
+
+[presence]
+enabled = true
+phone_mac = "AA:BB:CC:DD:EE:FF"
+check_interval_s = 30
+absent_grace_s = 300
+scan_timeout_s = 20
+
+[thermostat]
+present_setpoint_c = 21.0
+absent_setpoint_c = 15.0
+sleep_setpoint_c = 18.0
+hysteresis_c = 1.0
+min_switch_interval_s = 60
+max_heating_duration_s = 14400
+max_temperature_c = 28.0
+sleep_schedule = [{ start = "23:00", end = "07:00" }]
+
+[storage]
+database_path = "/var/lib/radiateur/radiateur.db"
+measurement_interval_s = 30
+retention_days = 30
+
+[web]
+host = "0.0.0.0"
+port = 8080
