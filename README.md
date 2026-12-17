@@ -4,7 +4,7 @@ Nouvelle version propre du thermostat pour radiateur piloté en RF 433 MHz sur R
 
 ## Statut
 
-Dépôt initialisé, en attente des spécifications fonctionnelles du nouveau projet. Les choix de stack et d'architecture seront documentés par des ADR avant toute implémentation.
+Spécifications fonctionnelles et choix d'architecture validés (ADR-0004 à ADR-0010). L'implémentation du service peut démarrer.
 
 ## Contexte
 
@@ -33,7 +33,11 @@ Tout changement passe par une pull request auto-révisée avant merge. Voir [CON
 
 ## Feuille de route
 
-À définir avec le propriétaire du projet (périmètre fonctionnel, stack, intégrations, interface de pilotage).
+- Squelette du projet Python géré avec uv, configuration et modèles de domaines.
+- Capteur DHT11, régulation et émetteur RF 433 MHz avec sécurité.
+- Détection de présence Wi-Fi par adresse MAC et modes avec priorités.
+- API FastAPI, UI web locale et historique SQLite.
+- Service systemd, déploiement sur la Raspberry Pi et tests d'intégration matériels.
 
 ## Licence
 
