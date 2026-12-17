@@ -96,6 +96,48 @@ def test_arp_scan_scanner_parses_output(tmp_path: Path):
     assert scanner.scan() == {"AA:BB:CC:DD:EE:FF", "11:22:33:44:55:66"}
 
 
+def test_arp_scan_uses_target_ip_and_falls_back(tmp_path: Path):
+    log = tmp_path / "args.log"
+    script = tmp_path / "arp-scan"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" >> "{log}"\n'
+        'case "$*" in\n'
+        '  *"--localnet"*) echo "10.0.0.9 11:22:33:44:55:66";;\n'
+        '  *) echo "10.0.0.2 aa:bb:cc:dd:ee:ff";;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    scanner = ArpScanScanner(
+        executable=str(script),
+        target_ip="10.0.0.2",
+        target_mac=PHONE_MAC,
+    )
+    assert scanner.scan() == {PHONE_MAC}
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert calls[0] == "--plain --retry=3 --timeout=500 10.0.0.2"
+    assert len(calls) == 1
+
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" >> "{log}"\n'
+        'case "$*" in\n'
+        '  *"--localnet"*) echo "10.0.0.9 11:22:33:44:55:66";;\n'
+        "  *) echo nothing;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    scanner = ArpScanScanner(
+        executable=str(script),
+        target_ip="10.0.0.2",
+        target_mac=PHONE_MAC,
+    )
+    assert scanner.scan() == {"11:22:33:44:55:66"}
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert calls[-1] == "--localnet --plain"
+
+
 def test_arp_scan_failure_raises(tmp_path: Path):
     script = tmp_path / "arp-scan"
     script.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")

@@ -34,16 +34,24 @@ def normalize_mac(value: str) -> str:
 
 
 class ArpScanScanner:
-    """Scanner ARP local via la commande arp-scan."""
+    """Scanner ARP local via arp-scan, avec ciblage optionnel sur l'IP du téléphone."""
 
-    def __init__(self, timeout_s: float = 20.0, executable: str = "arp-scan") -> None:
+    def __init__(
+        self,
+        timeout_s: float = 20.0,
+        executable: str = "arp-scan",
+        target_ip: str | None = None,
+        target_mac: str | None = None,
+    ) -> None:
         self._timeout_s = timeout_s
         self._executable = executable
+        self._target_ip = target_ip
+        self._target_mac = normalize_mac(target_mac) if target_mac else None
 
-    def scan(self) -> set[str]:
+    def _run(self, args: list[str]) -> set[str]:
         try:
             result = subprocess.run(
-                [self._executable, "--localnet", "--plain"],
+                [self._executable, *args],
                 capture_output=True,
                 text=True,
                 timeout=self._timeout_s,
@@ -65,6 +73,15 @@ class ArpScanScanner:
                     macs.add(candidate)
                     break
         return macs
+
+    def scan(self) -> set[str]:
+        if self._target_ip and self._target_mac:
+            macs = self._run(
+                ["--plain", "--retry=3", "--timeout=500", self._target_ip]
+            )
+            if self._target_mac in macs:
+                return {self._target_mac}
+        return self._run(["--localnet", "--plain"])
 
 
 class WifiMacPresenceDetector:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from ipaddress import AddressValueError, IPv4Address
 from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -40,6 +41,7 @@ class RfConfig(BaseModel):
 class PresenceConfig(BaseModel):
     enabled: bool = True
     phone_mac: str = Field(default="AA:BB:CC:DD:EE:FF")
+    phone_ip: str | None = None
     check_interval_s: float = Field(default=30.0, ge=5)
     absent_grace_s: float = Field(default=300.0, ge=0)
     scan_timeout_s: float = Field(default=20.0, gt=0)
@@ -51,6 +53,19 @@ class PresenceConfig(BaseModel):
         if not _MAC_RE.match(normalized):
             raise ValueError("phone_mac doit être une adresse MAC au format AA:BB:CC:DD:EE:FF")
         return normalized
+
+    @field_validator("phone_ip")
+    @classmethod
+    def _normalize_ip(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            return None
+        try:
+            return str(IPv4Address(stripped))
+        except AddressValueError as exc:
+            raise ValueError("phone_ip doit être une adresse IPv4 valide") from exc
 
 
 class SleepSlot(BaseModel):
