@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from radiateur.presence import (
+    ArpScanScanner,
+    PresenceScanError,
+    WifiMacPresenceDetector,
+    normalize_mac,
+)
+
+PHONE_MAC = "AA:BB:CC:DD:EE:FF"
+
+
+class FakeScanner:
+    def __init__(self, macs: set[str] | None = None) -> None:
+        self.macs = {mac.upper() for mac in (macs or set())}
+        self.error: Exception | None = None
+        self.calls = 0
+
+    def scan(self) -> set[str]:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return set(self.macs)
+
+
+def test_normalize_mac():
+    assert normalize_mac("aa-bb-cc-dd-ee-ff") == PHONE_MAC
+    with pytest.raises(ValueError):
+        normalize_mac("invalid")
+
+
+def test_presence_seen_and_absent_after_grace():
+    scanner = FakeScanner({PHONE_MAC})
+    detector = WifiMacPresenceDetector(scanner, PHONE_MAC, absent_grace_s=300)
+    now = datetime(2026, 1, 15, 12, 0, 0)
+    assert detector.is_present()
+    detector.poll(now)
+    assert detector.is_present()
+    assert detector.snapshot()["last_seen"] == "2026-01-15T12:00:00"
+
+    scanner.macs = set()
+    detector.poll(now + timedelta(seconds=120))
+    assert detector.is_present()
+    detector.poll(now + timedelta(seconds=301))
+    assert not detector.is_present()
+
+    scanner.macs = {PHONE_MAC}
+    detector.poll(now + timedelta(seconds=330))
+    assert detector.is_present()
+
+
+def test_absent_after_grace_when_never_seen():
+    scanner = FakeScanner(set())
+    detector = WifiMacPresenceDetector(scanner, PHONE_MAC, absent_grace_s=300)
+    now = datetime(2026, 1, 15, 12, 0, 0)
+    detector.poll(now)
+    assert detector.is_present()
+    detector.poll(now + timedelta(seconds=300))
+    assert not detector.is_present()
+
+
+def test_scan_error_preserves_state_and_is_reported():
+    scanner = FakeScanner({PHONE_MAC})
+    detector = WifiMacPresenceDetector(scanner, PHONE_MAC, absent_grace_s=300)
+    now = datetime(2026, 1, 15, 12, 0, 0)
+    detector.poll(now)
+    scanner.macs.clear()
+    scanner.error = RuntimeError("arp-scan introuvable")
+    detector.poll(now + timedelta(seconds=1000))
+    assert detector.is_present()
+    assert detector.snapshot()["last_scan_error"] == "arp-scan introuvable"
+    scanner.error = None
+    detector.poll(now + timedelta(seconds=1001))
+    assert not detector.is_present()
+    assert detector.snapshot()["last_scan_error"] is None
+
+
+def test_arp_scan_scanner_parses_output(tmp_path: Path):
+    script = tmp_path / "arp-scan"
+    script.write_text(
+        "#!/bin/sh\n"
+        'echo "aa:bb:cc:dd:ee:ff 10.0.0.2"\n'
+        'echo "11:22:33:44:55:66 10.0.0.3"\n'
+        'echo "Interface: eth0"\n',
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    scanner = ArpScanScanner(executable=str(script))
+    assert scanner.scan() == {"AA:BB:CC:DD:EE:FF", "11:22:33:44:55:66"}
+
+
+def test_arp_scan_failure_raises(tmp_path: Path):
+    script = tmp_path / "arp-scan"
+    script.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+    script.chmod(0o755)
+    with pytest.raises(PresenceScanError, match="code 2"):
+        ArpScanScanner(executable=str(script)).scan()
+    with pytest.raises(PresenceScanError, match="introuvable"):
+        ArpScanScanner(executable=str(tmp_path / "missing")).scan()
