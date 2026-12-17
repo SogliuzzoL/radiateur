@@ -42,6 +42,7 @@ class PresenceConfig(BaseModel):
     enabled: bool = True
     phone_mac: str = Field(default="AA:BB:CC:DD:EE:FF")
     phone_ip: str | None = None
+    phone_interface: str = Field(default="wlan0", min_length=1, max_length=32)
     check_interval_s: float = Field(default=30.0, ge=5)
     absent_grace_s: float = Field(default=300.0, ge=0)
     scan_timeout_s: float = Field(default=20.0, gt=0)

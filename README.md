@@ -23,7 +23,7 @@ Thermostat local pour radiateur piloté en RF 433 MHz sur Raspberry Pi, avec dé
 
 ## Installation et développement
 
-Prérequis : Python 3.11+, [uv](https://docs.astral.sh/uv/). Sur la Raspberry Pi, `arp-scan` est nécessaire pour la détection de présence.
+Prérequis : Python 3.11+, [uv](https://docs.astral.sh/uv/). Sur la Raspberry Pi, `arp-scan` et `arping` sont nécessaires pour la détection de présence (`arping` est utilisé en priorité sur l'IP configurée du téléphone, avec repli sur un balayage ARP complet).
 
 ```bash
 uv sync

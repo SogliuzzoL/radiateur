@@ -42,11 +42,15 @@ class ArpScanScanner:
         executable: str = "arp-scan",
         target_ip: str | None = None,
         target_mac: str | None = None,
+        target_interface: str | None = None,
+        arping_executable: str = "arping",
     ) -> None:
         self._timeout_s = timeout_s
         self._executable = executable
         self._target_ip = target_ip
         self._target_mac = normalize_mac(target_mac) if target_mac else None
+        self._target_interface = target_interface
+        self._arping_executable = arping_executable
 
     def _run(self, args: list[str]) -> set[str]:
         try:
@@ -74,11 +78,39 @@ class ArpScanScanner:
                     break
         return macs
 
+    def _arping_target(self) -> set[str]:
+        if not (self._target_ip and self._target_mac and self._target_interface):
+            return set()
+        try:
+            result = subprocess.run(
+                [
+                    self._arping_executable,
+                    "-c",
+                    "3",
+                    "-w",
+                    "5",
+                    "-I",
+                    self._target_interface,
+                    self._target_ip,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=self._timeout_s,
+                check=False,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            return set()
+        macs: set[str] = set()
+        for line in result.stdout.splitlines():
+            for token in line.split():
+                candidate = token.upper().strip(",")
+                if _MAC_RE.match(candidate):
+                    macs.add(candidate)
+        return macs
+
     def scan(self) -> set[str]:
         if self._target_ip and self._target_mac:
-            macs = self._run(
-                ["--plain", "--retry=3", "--timeout=500", self._target_ip]
-            )
+            macs = self._arping_target()
             if self._target_mac in macs:
                 return {self._target_mac}
         return self._run(["--localnet", "--plain"])
