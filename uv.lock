@@ -495,6 +495,7 @@ dependencies = [
 hardware = [
     { name = "adafruit-blinka" },
     { name = "adafruit-circuitpython-dht" },
+    { name = "rpi-gpio" },
 ]
 
 [package.dev-dependencies]
@@ -510,6 +511,7 @@ requires-dist = [
     { name = "adafruit-circuitpython-dht", marker = "extra == 'hardware'", specifier = ">=4.0,<5" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "pydantic", specifier = ">=2.9,<3" },
+    { name = "rpi-gpio", marker = "extra == 'hardware'", specifier = ">=0.7.1,<1" },
     { name = "uvicorn", specifier = ">=0.30,<1" },
 ]
 provides-extras = ["hardware"]
@@ -520,6 +522,12 @@ dev = [
     { name = "pytest", specifier = ">=8.3,<10" },
     { name = "ruff", specifier = ">=0.8,<1" },
 ]
+
+[[package]]
+name = "rpi-gpio"
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c4/0f/10b524a12b3445af1c607c27b2f5ed122ef55756e29942900e5c950735f2/RPi.GPIO-0.7.1.tar.gz", hash = "sha256:cd61c4b03c37b62bba4a5acfea9862749c33c618e0295e7e90aa4713fb373b70", size = 29090, upload-time = "2022-02-06T15:15:06.022Z" }
 
 [[package]]
 name = "ruff"
