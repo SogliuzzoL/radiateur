@@ -22,6 +22,14 @@ def test_presence_mac_normalized_and_validated():
         PresenceConfig(phone_mac="not-a-mac")
 
 
+def test_presence_phone_ip_validated():
+    assert PresenceConfig(phone_ip=" 192.0.2.42 ").phone_ip == "192.0.2.42"
+    assert PresenceConfig(phone_ip="").phone_ip is None
+    assert PresenceConfig(phone_ip=None).phone_ip is None
+    with pytest.raises(ValidationError):
+        PresenceConfig(phone_ip="not-an-ip")
+
+
 def test_rf_codes_must_differ():
     with pytest.raises(ValidationError):
         RfConfig(codesend_path="/bin/true", on_code=1, off_code=1)
