@@ -215,7 +215,8 @@ label.stack {
 }
 
 input[type="number"],
-input[type="datetime-local"] {
+input[type="datetime-local"],
+select {
   width: 100%;
   padding: 8px 10px;
   border-radius: 10px;

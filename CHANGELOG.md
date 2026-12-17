@@ -9,6 +9,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 ### Added
 
 - Courbe d'humidité relative dans le graphique d'historique, sur un axe dédié à droite.
+- Régulation PID à sortie en duty cycle (PWM lente 15 min ou 1 h) avec réglage à chaud de Kp, Ki, Kd et de la période dans l'UI et via `/api/control`, en complément du mode hystérésis.
+- ADR-0013 documentant la régulation PID.
 
 ## [0.3.1] - 2026-12-17
 

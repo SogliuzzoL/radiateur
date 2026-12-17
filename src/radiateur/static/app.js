@@ -17,6 +17,9 @@ const REASON_LABELS = {
   present: "régulation présent",
   away: "régulation absent",
   sleep: "régulation sommeil",
+  "pid:present": "PID présent",
+  "pid:away": "PID absent",
+  "pid:sleep": "PID sommeil",
   "present:at_setpoint": "consigne atteinte",
   "away:at_setpoint": "consigne atteinte",
   "sleep:at_setpoint": "consigne atteinte",
@@ -138,6 +141,35 @@ function renderStatus(status) {
     $("sp-present").value = status.settings.present_setpoint_c;
     $("sp-away").value = status.settings.absent_setpoint_c;
     $("sp-sleep").value = status.settings.sleep_setpoint_c;
+  }
+
+  const controller = status.controller || {};
+  const pid = controller.pid || {};
+  const controlForm = $("control-form");
+  if (!controlForm.contains(document.activeElement)) {
+    $("ctrl-mode").value = controller.mode || "hysteresis";
+    const periodValue = String(Math.round(Number(pid.period_s || 900)));
+    const periodSelect = $("ctrl-period");
+    if ([...periodSelect.options].some((option) => option.value === periodValue)) {
+      periodSelect.value = periodValue;
+    }
+    $("pid-kp").value = pid.kp ?? 0.3;
+    $("pid-ki").value = pid.ki ?? 0.01;
+    $("pid-kd").value = pid.kd ?? 0;
+  }
+  if (controller.mode === "pid") {
+    const dutyPct = Math.round(Number(pid.scheduled_duty || 0) * 100);
+    const onS = Number(pid.scheduled_on_s || 0);
+    const elapsedS = Number(pid.elapsed_in_period_s || 0);
+    const periodMin = Math.round(Number(pid.period_s || 900) / 60);
+    const onMin = Math.round((onS / 60) * 10) / 10;
+    const elapsedMin = Math.round((elapsedS / 60) * 10) / 10;
+    $("pid-info").textContent =
+      `PID actif : duty ${dutyPct} % · ${onMin} min ON / ${periodMin} min` +
+      ` (${elapsedMin} min écoulées, u=${Number(pid.duty || 0).toFixed(2)},` +
+      ` I=${Number(pid.integral || 0).toFixed(2)})`;
+  } else {
+    $("pid-info").textContent = "Régulation par hystérésis active";
   }
 
   const presence = status.presence;
@@ -484,6 +516,27 @@ function bindEvents() {
       });
       renderStatus(status);
       toast("Consignes enregistrées");
+      renderEvents();
+    } catch (error) {
+      toast(`Erreur : ${error.message}`);
+    }
+  });
+
+  $("control-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const status = await api("/api/control", {
+        method: "POST",
+        body: JSON.stringify({
+          controller: $("ctrl-mode").value,
+          period_s: Number($("ctrl-period").value),
+          kp: Number($("pid-kp").value),
+          ki: Number($("pid-ki").value),
+          kd: Number($("pid-kd").value),
+        }),
+      });
+      renderStatus(status);
+      toast("Régulation mise à jour");
       renderEvents();
     } catch (error) {
       toast(`Erreur : ${error.message}`);

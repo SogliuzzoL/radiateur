@@ -26,3 +26,4 @@ Ce dossier contient les décisions d'architecture du projet au format Architectu
 | [ADR-0010](0010-ui-locale-et-historique-sqlite.md) | Interface web locale et historique SQLite | Accepté | 2026-12-17 |
 | [ADR-0011](0011-supervision-rf-par-temperature.md) | Superviser les commandes RF par l'évolution de la température | Accepté | 2026-12-17 |
 | [ADR-0012](0012-absence-par-defaut-et-surveillance-off-continue.md) | Absence par défaut au démarrage et surveillance continue du OFF | Accepté | 2026-12-17 |
+| [ADR-0013](0013-regulation-pid-duty-cycle.md) | Régulation PID à sortie en duty cycle (PWM lente) | Accepté | 2026-12-17 |

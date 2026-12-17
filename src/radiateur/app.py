@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
@@ -47,6 +47,14 @@ class PresenceOverrideRequest(BaseModel):
 
 class SleepOverrideRequest(BaseModel):
     override: SleepOverride
+
+
+class ControlUpdate(BaseModel):
+    controller: Literal["hysteresis", "pid"] | None = None
+    kp: float | None = Field(default=None, ge=0, le=10)
+    ki: float | None = Field(default=None, ge=0, le=10)
+    kd: float | None = Field(default=None, ge=0, le=10)
+    period_s: float | None = Field(default=None, ge=300, le=7200)
 
 
 def build_engine(config: AppConfig) -> ThermostatEngine:
@@ -157,6 +165,19 @@ def create_app(
     @app.post("/api/safety/reset")
     def post_safety_reset() -> dict[str, Any]:
         return engine.reset_max_duration_lock()
+
+    @app.post("/api/control")
+    def post_control(payload: ControlUpdate) -> dict[str, Any]:
+        try:
+            return engine.set_control(
+                controller=payload.controller,
+                kp=payload.kp,
+                ki=payload.ki,
+                kd=payload.kd,
+                period_s=payload.period_s,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/history")
     def get_history(

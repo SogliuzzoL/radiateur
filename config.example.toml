@@ -37,6 +37,13 @@ max_heating_duration_s = 14400
 max_temperature_c = 28.0
 sleep_schedule = [{ start = "23:00", end = "07:00" }]
 
+[pid]
+# Sortie u(t) dans [0, 1] = fraction de temps de chauffe sur la periode.
+kp = 0.3
+ki = 0.01
+kd = 0.0
+period_s = 900
+
 [storage]
 database_path = "/var/lib/radiateur/radiateur.db"
 measurement_interval_s = 30
