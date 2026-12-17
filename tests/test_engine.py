@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from radiateur.config import SleepSlot
+from radiateur.engine import in_sleep_schedule
+from radiateur.models import PresenceOverride, SensorReading, SleepOverride
+
+
+def test_in_sleep_schedule_overnight_and_day():
+    slots = [SleepSlot(start="23:00", end="07:00")]
+    assert in_sleep_schedule(datetime(2026, 1, 15, 23, 30), slots)
+    assert in_sleep_schedule(datetime(2026, 1, 16, 6, 59), slots)
+    assert not in_sleep_schedule(datetime(2026, 1, 15, 7, 0), slots)
+    assert not in_sleep_schedule(datetime(2026, 1, 15, 12, 0), slots)
+    day_slots = [SleepSlot(start="13:00", end="15:00")]
+    assert in_sleep_schedule(datetime(2026, 1, 15, 14, 0), day_slots)
+    assert not in_sleep_schedule(datetime(2026, 1, 15, 15, 0), day_slots)
+
+
+def test_startup_sends_off_then_regulates(make_engine, clock):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    assert rf.commands == ["off"]
+    assert engine.status()["heater_on"] is False
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+    status = engine.status()
+    assert status["heater_on"] is True
+    assert status["mode"] == "present"
+    assert status["target_setpoint"] == 21.0
+
+
+def test_hysteresis_and_min_interval(make_engine, clock):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+
+    # 21.0 reste dans la bande morte (20.5 à 21.5), le radiateur reste allumé
+    sensor.reading = SensorReading(21.0, 50.0)
+    clock.advance(70)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+    # 22.0 >= 21.5, extinction immédiate
+    sensor.reading = SensorReading(22.0, 50.0)
+    clock.advance(12)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on", "off"]
+
+    # Retour sous 20.5 mais délai minimal de 60 s non écoulé
+    sensor.reading = SensorReading(20.0, 50.0)
+    clock.advance(10)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is False
+    assert engine.status()["reason"].endswith("min_interval")
+
+    clock.advance(60)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+
+def test_away_mode_setpoint(make_engine, clock):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(16.0, 50.0), present=False)
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert engine.status()["mode"] == "away"
+    assert engine.status()["target_setpoint"] == 15.0
+    assert engine.status()["heater_on"] is False
+    clock.advance(120)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is False
+
+
+def test_presence_override(make_engine, clock):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0), present=False)
+    engine.tick(clock.now)
+    engine.set_presence_override(PresenceOverride.PRESENT)
+    assert engine.status()["presence"]["override"] == "present"
+    assert engine.status()["mode"] == "present"
+    engine.set_presence_override(PresenceOverride.ABSENT)
+    assert engine.status()["mode"] == "away"
+
+
+def test_sleep_schedule_and_override(make_engine, clock):
+    clock.now = datetime(2026, 1, 15, 23, 30, 0)
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(17.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert engine.status()["mode"] == "sleep"
+    assert engine.status()["target_setpoint"] == 18.0
+    engine.set_sleep_override(SleepOverride.AWAKE)
+    assert engine.status()["mode"] == "present"
+    assert engine.status()["target_setpoint"] == 21.0
+    engine.set_sleep_override(SleepOverride.SLEEP)
+    assert engine.status()["mode"] == "sleep"
+
+
+def test_vacation_off_and_expiry(make_engine, clock):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(10.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+    end = clock.now + timedelta(minutes=10)
+    engine.set_vacation(True, end=end)
+    status = engine.status()
+    assert status["mode"] == "vacation"
+    assert status["target_setpoint"] is None
+    assert status["heater_on"] is False
+    assert rf.commands[-1] == "off"
+
+    clock.now = end + timedelta(seconds=1)
+    engine.tick(clock.now)
+    assert engine.status()["settings"]["vacation_active"] is False
+    assert engine.status()["mode"] == "present"
+
+
+def test_sensor_fault_and_recovery(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(18.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+    sensor.reading = None
+    clock.advance(config.sensor.failure_timeout_s + 1)
+    engine.tick(clock.now)
+    status = engine.status()
+    assert status["sensor_fault"] is True
+    assert status["heater_on"] is False
+    assert status["reason"] == "sensor_fault"
+    assert rf.commands[-1] == "off"
+
+    sensor.reading = SensorReading(18.0, 50.0)
+    clock.advance(12)
+    engine.tick(clock.now)
+    assert engine.status()["sensor_fault"] is False
+
+
+def test_overheat_lock(make_engine, clock):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(18.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+    sensor.reading = SensorReading(29.0, 50.0)
+    clock.advance(12)
+    engine.tick(clock.now)
+    status = engine.status()
+    assert status["safety"]["overheat_lock"] is True
+    assert status["heater_on"] is False
+    assert status["reason"] == "overheat"
+
+    sensor.reading = SensorReading(20.0, 50.0)
+    clock.advance(12)
+    engine.tick(clock.now)
+    assert engine.status()["safety"]["overheat_lock"] is False
+
+
+def test_max_heating_duration_lock_and_reset(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(19.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+    clock.advance(config.thermostat.max_heating_duration_s + 1)
+    engine.tick(clock.now)
+    status = engine.status()
+    assert status["safety"]["max_duration_lock"] is True
+    assert status["heater_on"] is False
+    assert status["reason"] == "max_duration_lock"
+
+    engine.reset_max_duration_lock()
+    assert engine.status()["safety"]["max_duration_lock"] is False
+
+
+def test_state_persisted_across_engines(make_engine, config, storage, clock):
+    engine, sensor, rf, presence = make_engine()
+    engine.update_setpoints(present=22.0, away=16.0, sleep=17.5)
+    engine.set_vacation(True)
+    engine.set_presence_override(PresenceOverride.ABSENT)
+
+    new_engine, _, _, _ = make_engine(reading=SensorReading(20.0, 50.0))
+    settings = new_engine.status()["settings"]
+    assert settings["present_setpoint_c"] == 22.0
+    assert settings["absent_setpoint_c"] == 16.0
+    assert settings["sleep_setpoint_c"] == 17.5
+    assert settings["vacation_active"] is True
+    assert settings["presence_override"] == "absent"
+
+
+def test_measurement_history(make_engine, clock, storage):
+    engine, sensor, rf, presence = make_engine()
+    engine.tick(clock.now)
+    engine.record_measurement(clock.now)
+    rows = storage.measurements_since(clock.now - timedelta(minutes=1))
+    assert len(rows) == 1
+    assert rows[0]["temperature"] == 20.0
+    assert rows[0]["heater_on"] is False

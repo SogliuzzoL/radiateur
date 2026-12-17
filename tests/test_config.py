@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from radiateur.config import (
+    AppConfig,
+    PresenceConfig,
+    RfConfig,
+    SleepSlot,
+    ThermostatConfig,
+    load_config,
+)
+
+
+def test_presence_mac_normalized_and_validated():
+    config = PresenceConfig(phone_mac="aa-bb-cc-dd-ee-ff")
+    assert config.phone_mac == "AA:BB:CC:DD:EE:FF"
+    with pytest.raises(ValidationError):
+        PresenceConfig(phone_mac="not-a-mac")
+
+
+def test_rf_codes_must_differ():
+    with pytest.raises(ValidationError):
+        RfConfig(codesend_path="/bin/true", on_code=1, off_code=1)
+
+
+def test_sleep_slot_validation():
+    slot = SleepSlot(start="23:00", end="07:00")
+    assert slot.start == "23:00"
+    with pytest.raises(ValidationError):
+        SleepSlot(start="23:00", end="23:00")
+    with pytest.raises(ValidationError):
+        SleepSlot(start="24:00", end="07:00")
+
+
+def test_thermostat_default_setpoints():
+    thermostat = ThermostatConfig()
+    assert thermostat.present_setpoint_c == 21.0
+    assert thermostat.absent_setpoint_c == 15.0
+    assert thermostat.sleep_setpoint_c == 18.0
+
+
+def test_load_config_from_toml(tmp_path: Path):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+log_level = "DEBUG"
+
+[sensor]
+gpio_pin = 4
+
+[rf]
+codesend_path = "/opt/codesend"
+on_code = 1111111111
+off_code = 2222222222
+repeats = 3
+
+[presence]
+enabled = true
+phone_mac = "AA:BB:CC:DD:EE:FF"
+
+[storage]
+database_path = "data/test.db"
+""",
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
+    assert isinstance(config, AppConfig)
+    assert config.log_level == "DEBUG"
+    assert config.rf.repeats == 3
+    assert config.presence.phone_mac == "AA:BB:CC:DD:EE:FF"

@@ -1,0 +1,639 @@
+"""Moteur du thermostat : modes, régulation, sécurité et orchestration."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from .config import AppConfig, SleepSlot
+from .models import Mode, PresenceOverride, SleepOverride
+from .presence import PresenceDetector
+from .rf import RfTransmitter
+from .sensor import ReadingSmoother, Sensor
+from .storage import Storage, isoformat_seconds
+
+logger = logging.getLogger("radiateur.engine")
+SETTINGS_KEY = "runtime_settings_v1"
+MIN_SETPOINT_C = 5.0
+MAX_SETPOINT_C = 30.0
+
+
+def _parse_hhmm(value: str) -> int:
+    hours, minutes = value.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def in_sleep_schedule(now: datetime, slots: list[SleepSlot]) -> bool:
+    current = now.hour * 60 + now.minute
+    for slot in slots:
+        start = _parse_hhmm(slot.start)
+        end = _parse_hhmm(slot.end)
+        if start < end and start <= current < end:
+            return True
+        if start > end and (current >= start or current < end):
+            return True
+    return False
+
+
+@dataclass
+class RuntimeSettings:
+    present_setpoint_c: float
+    absent_setpoint_c: float
+    sleep_setpoint_c: float
+    vacation_active: bool = False
+    vacation_end: datetime | None = None
+    presence_override: PresenceOverride = PresenceOverride.AUTO
+    sleep_override: SleepOverride = SleepOverride.AUTO
+
+    @classmethod
+    def from_config(cls, config: AppConfig) -> RuntimeSettings:
+        thermostat = config.thermostat
+        return cls(
+            present_setpoint_c=thermostat.present_setpoint_c,
+            absent_setpoint_c=thermostat.absent_setpoint_c,
+            sleep_setpoint_c=thermostat.sleep_setpoint_c,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "present_setpoint_c": self.present_setpoint_c,
+            "absent_setpoint_c": self.absent_setpoint_c,
+            "sleep_setpoint_c": self.sleep_setpoint_c,
+            "vacation_active": self.vacation_active,
+            "vacation_end": None
+            if self.vacation_end is None
+            else isoformat_seconds(self.vacation_end),
+            "presence_override": self.presence_override.value,
+            "sleep_override": self.sleep_override.value,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], defaults: RuntimeSettings) -> RuntimeSettings:
+        vacation_end_value = data.get("vacation_end")
+        vacation_end = (
+            datetime.fromisoformat(vacation_end_value) if vacation_end_value else None
+        )
+        return cls(
+            present_setpoint_c=float(
+                data.get("present_setpoint_c", defaults.present_setpoint_c)
+            ),
+            absent_setpoint_c=float(data.get("absent_setpoint_c", defaults.absent_setpoint_c)),
+            sleep_setpoint_c=float(data.get("sleep_setpoint_c", defaults.sleep_setpoint_c)),
+            vacation_active=bool(data.get("vacation_active", defaults.vacation_active)),
+            vacation_end=vacation_end,
+            presence_override=PresenceOverride(
+                data.get("presence_override", defaults.presence_override.value)
+            ),
+            sleep_override=SleepOverride(
+                data.get("sleep_override", defaults.sleep_override.value)
+            ),
+        )
+
+
+class ThermostatEngine:
+    def __init__(
+        self,
+        config: AppConfig,
+        sensor: Sensor,
+        rf: RfTransmitter,
+        presence: PresenceDetector,
+        storage: Storage,
+        clock: Callable[[], datetime] = datetime.now,
+    ) -> None:
+        self.config = config
+        self._sensor = sensor
+        self._rf = rf
+        self._presence = presence
+        self._storage = storage
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._started_at = clock()
+        self._smoother = ReadingSmoother(
+            window=config.sensor.median_window,
+            offset_c=config.sensor.offset_c,
+        )
+        self._temperature: float | None = None
+        self._humidity: float | None = None
+        self._last_valid_reading_at: datetime | None = None
+        self._sensor_fault = False
+        self._heater_on = False
+        self._last_switch_at: datetime | None = None
+        self._heating_started_at: datetime | None = None
+        self._max_duration_lock = False
+        self._overheat_lock = False
+        self._startup_off_pending = True
+        self._effective_mode = Mode.PRESENT
+        self._target_setpoint: float | None = config.thermostat.present_setpoint_c
+        self._last_reason = "startup"
+        self._last_logged_mode: Mode | None = None
+        self._last_measurement_at: datetime | None = None
+        self._last_prune_at: datetime | None = None
+        self._settings = self._load_settings()
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # ------------------------------------------------------------------ settings
+    def _load_settings(self) -> RuntimeSettings:
+        defaults = RuntimeSettings.from_config(self.config)
+        raw = self._storage.get_kv(SETTINGS_KEY)
+        if not raw:
+            return defaults
+        try:
+            return RuntimeSettings.from_dict(json.loads(raw), defaults)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            logger.warning("paramètres persistés illisibles, retour aux valeurs par défaut")
+            return defaults
+
+    def _save_settings(self) -> None:
+        self._storage.set_kv(SETTINGS_KEY, json.dumps(self._settings.to_dict()))
+
+    def _record_event(
+        self,
+        moment: datetime,
+        event_type: str,
+        message: str,
+        data: dict[str, Any] | None = None,
+    ) -> None:
+        try:
+            self._storage.record_event(moment, event_type, message, data)
+        except Exception:
+            logger.exception("impossible d'enregistrer l'événement")
+
+    # ------------------------------------------------------------------ sensor
+    def _read_sensor(self, now: datetime) -> None:
+        try:
+            reading = self._sensor.read()
+        except Exception:
+            logger.exception("erreur inattendue du capteur")
+            return
+        if reading is None:
+            return
+        try:
+            smoothed = self._smoother.add(reading)
+        except ValueError:
+            return
+        self._temperature = smoothed.temperature
+        self._humidity = smoothed.humidity
+        self._last_valid_reading_at = now
+
+    def _update_sensor_health(self, now: datetime) -> None:
+        timeout = self.config.sensor.failure_timeout_s
+        if self._last_valid_reading_at is None:
+            fault = (now - self._started_at).total_seconds() > timeout
+        else:
+            fault = (now - self._last_valid_reading_at).total_seconds() > timeout
+        if fault and not self._sensor_fault:
+            self._sensor_fault = True
+            self._record_event(now, "sensor_fault", "Capteur DHT11 muet : radiateur coupé")
+        elif not fault and self._sensor_fault:
+            self._sensor_fault = False
+            self._record_event(now, "sensor_restored", "Capteur DHT11 rétabli")
+
+    def _sensor_ok(self) -> bool:
+        return self._temperature is not None and not self._sensor_fault
+
+    # ------------------------------------------------------------------ presence
+    def _poll_presence(self, now: datetime) -> None:
+        if not self.config.presence.enabled:
+            return
+        try:
+            self._presence.poll(now)
+        except Exception:
+            logger.exception("erreur pendant la détection de présence")
+
+    def _is_present(self) -> bool:
+        override = self._settings.presence_override
+        if override is PresenceOverride.PRESENT:
+            return True
+        if override is PresenceOverride.ABSENT:
+            return False
+        if not self.config.presence.enabled:
+            return True
+        return self._presence.is_present()
+
+    def _is_sleep(self, now: datetime) -> bool:
+        override = self._settings.sleep_override
+        if override is SleepOverride.SLEEP:
+            return True
+        if override is SleepOverride.AWAKE:
+            return False
+        return in_sleep_schedule(now, self.config.thermostat.sleep_schedule)
+
+    def _resolve_mode(self, now: datetime) -> tuple[Mode, float | None]:
+        settings = self._settings
+        if (
+            settings.vacation_active
+            and settings.vacation_end is not None
+            and now >= settings.vacation_end
+        ):
+            settings.vacation_active = False
+            settings.vacation_end = None
+            self._save_settings()
+            self._record_event(now, "vacation_end", "Fin automatique du mode vacances")
+        if settings.vacation_active:
+            return Mode.VACATION, None
+        if not self._is_present():
+            return Mode.AWAY, settings.absent_setpoint_c
+        if self._is_sleep(now):
+            return Mode.SLEEP, settings.sleep_setpoint_c
+        return Mode.PRESENT, settings.present_setpoint_c
+
+    # ------------------------------------------------------------------ control
+    def _apply_heater(
+        self,
+        now: datetime,
+        desired: bool,
+        mode: Mode,
+        setpoint: float | None,
+        reason: str,
+    ) -> None:
+        if self._startup_off_pending:
+            try:
+                self._rf.send_off()
+            except Exception as exc:
+                logger.error("échec de l'extinction au démarrage : %s", exc)
+                self._record_event(now, "rf_error", "Échec de l'extinction au démarrage")
+                return
+            self._startup_off_pending = False
+            self._heater_on = False
+            self._heating_started_at = None
+            self._last_switch_at = None
+            self._record_event(now, "startup_off", "Extinction de sécurité au démarrage")
+            return
+        if desired == self._heater_on:
+            return
+        try:
+            if desired:
+                self._rf.send_on()
+                self._heater_on = True
+                self._heating_started_at = now
+                self._last_switch_at = now
+                self._record_event(
+                    now,
+                    "heater_on",
+                    "Radiateur allumé",
+                    {
+                        "mode": mode.value,
+                        "temperature": self._temperature,
+                        "setpoint": setpoint,
+                        "reason": reason,
+                    },
+                )
+            else:
+                self._rf.send_off()
+                self._heater_on = False
+                self._heating_started_at = None
+                self._last_switch_at = now
+                self._record_event(
+                    now,
+                    "heater_off",
+                    "Radiateur éteint",
+                    {
+                        "mode": mode.value,
+                        "temperature": self._temperature,
+                        "setpoint": setpoint,
+                        "reason": reason,
+                    },
+                )
+        except Exception as exc:
+            logger.error("échec de la commande RF : %s", exc)
+            self._record_event(now, "rf_error", "Échec de la commande RF")
+
+    def _evaluate(self, now: datetime) -> None:
+        self._update_sensor_health(now)
+        mode, setpoint = self._resolve_mode(now)
+        self._effective_mode = mode
+        self._target_setpoint = setpoint
+        if self._last_logged_mode is not mode:
+            if self._last_logged_mode is not None:
+                self._record_event(
+                    now,
+                    "mode_change",
+                    f"Mode {self._last_logged_mode.value} -> {mode.value}",
+                    {
+                        "from": self._last_logged_mode.value,
+                        "to": mode.value,
+                        "setpoint": setpoint,
+                    },
+                )
+            self._last_logged_mode = mode
+
+        if self._temperature is not None:
+            max_t = self.config.thermostat.max_temperature_c
+            if self._temperature >= max_t and not self._overheat_lock:
+                self._overheat_lock = True
+                self._record_event(
+                    now,
+                    "overheat",
+                    f"Température maximale atteinte ({self._temperature} °C) : radiateur coupé",
+                )
+            elif self._overheat_lock and self._temperature <= max_t - 1.0:
+                self._overheat_lock = False
+                self._record_event(now, "overheat_cleared", "Température revenue à la normale")
+
+        if (
+            self._heater_on
+            and self._heating_started_at is not None
+            and not self._max_duration_lock
+            and (now - self._heating_started_at).total_seconds()
+            >= self.config.thermostat.max_heating_duration_s
+        ):
+            self._max_duration_lock = True
+            self._record_event(
+                now,
+                "max_heating_duration",
+                "Durée maximale de chauffe atteinte : radiateur coupé, réarmement requis",
+            )
+
+        desired = False
+        reason = "startup"
+        if self._startup_off_pending:
+            reason = "startup"
+        elif self._sensor_fault:
+            reason = "sensor_fault"
+        elif self._temperature is None:
+            reason = "waiting_sensor"
+        elif mode is Mode.VACATION or setpoint is None:
+            reason = "vacation"
+        elif self._overheat_lock:
+            reason = "overheat"
+        elif self._max_duration_lock:
+            reason = "max_duration_lock"
+        else:
+            hysteresis = self.config.thermostat.hysteresis_c
+            lower = setpoint - hysteresis / 2.0
+            upper = setpoint + hysteresis / 2.0
+            desired = (
+                self._temperature < upper if self._heater_on else self._temperature <= lower
+            )
+            reason = mode.value
+            if desired and not self._heater_on and self._last_switch_at is not None:
+                elapsed = (now - self._last_switch_at).total_seconds()
+                if elapsed < self.config.thermostat.min_switch_interval_s:
+                    desired = False
+                    reason = f"{mode.value}:min_interval"
+            elif not desired and self._heater_on:
+                reason = f"{mode.value}:at_setpoint"
+
+        self._last_reason = reason
+        self._apply_heater(now, desired, mode, setpoint, reason)
+
+    # ------------------------------------------------------------------ history
+    def record_measurement(self, now: datetime | None = None) -> None:
+        with self._lock:
+            now = now or self._clock()
+            self._storage.record_measurement(
+                now,
+                self._temperature,
+                self._humidity,
+                self._effective_mode.value,
+                self._target_setpoint,
+                self._heater_on,
+                self._sensor_ok(),
+            )
+            self._last_measurement_at = now
+
+    def _prune(self, now: datetime) -> None:
+        cutoff = now - timedelta(days=self.config.storage.retention_days)
+        deleted = self._storage.prune_before(cutoff)
+        if deleted:
+            logger.info("%d mesures anciennes supprimées", deleted)
+        self._last_prune_at = now
+
+    # ------------------------------------------------------------------ lifecycle
+    def tick(self, now: datetime | None = None) -> None:
+        with self._lock:
+            now = now or self._clock()
+            self._poll_presence(now)
+            self._read_sensor(now)
+            self._evaluate(now)
+
+    def _run(self) -> None:
+        now = self._clock()
+        next_sensor = now
+        next_presence = now
+        next_measure = now
+        next_prune = now
+        while not self._stop_event.is_set():
+            now = self._clock()
+            try:
+                if now >= next_presence:
+                    with self._lock:
+                        self._poll_presence(now)
+                    next_presence = now + timedelta(
+                        seconds=self.config.presence.check_interval_s
+                    )
+                if now >= next_sensor:
+                    with self._lock:
+                        self._read_sensor(now)
+                    next_sensor = now + timedelta(seconds=self.config.sensor.read_interval_s)
+                with self._lock:
+                    self._evaluate(now)
+                    if now >= next_measure:
+                        self._record_measurement_locked(now)
+                        next_measure = now + timedelta(
+                            seconds=self.config.storage.measurement_interval_s
+                        )
+                    if now >= next_prune:
+                        self._prune(now)
+                        next_prune = now + timedelta(hours=6)
+            except Exception:
+                logger.exception("erreur dans la boucle du thermostat")
+            self._stop_event.wait(1.0)
+
+    def _record_measurement_locked(self, now: datetime) -> None:
+        self._storage.record_measurement(
+            now,
+            self._temperature,
+            self._humidity,
+            self._effective_mode.value,
+            self._target_setpoint,
+            self._heater_on,
+            self._sensor_ok(),
+        )
+        self._last_measurement_at = now
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._run, name="radiateur-engine", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+            self._thread = None
+
+    def close(self) -> None:
+        self.stop()
+        try:
+            self._sensor.close()
+        finally:
+            self._storage.close()
+
+    # ------------------------------------------------------------------ API data
+    def now(self) -> datetime:
+        return self._clock()
+
+    def history(self, hours: int) -> list[dict[str, Any]]:
+        with self._lock:
+            since = self._clock() - timedelta(hours=hours)
+            return self._storage.measurements_since(since)
+
+    def events(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._storage.recent_events(limit)
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            presence_snapshot = (
+                self._presence.snapshot() if hasattr(self._presence, "snapshot") else {}
+            )
+            return {
+                "temperature": self._temperature,
+                "humidity": self._humidity,
+                "sensor_ok": self._sensor_ok(),
+                "sensor_fault": self._sensor_fault,
+                "last_valid_reading_at": None
+                if self._last_valid_reading_at is None
+                else isoformat_seconds(self._last_valid_reading_at),
+                "heater_on": self._heater_on,
+                "mode": self._effective_mode.value,
+                "target_setpoint": self._target_setpoint,
+                "reason": self._last_reason,
+                "settings": {
+                    "present_setpoint_c": self._settings.present_setpoint_c,
+                    "absent_setpoint_c": self._settings.absent_setpoint_c,
+                    "sleep_setpoint_c": self._settings.sleep_setpoint_c,
+                    "vacation_active": self._settings.vacation_active,
+                    "vacation_end": None
+                    if self._settings.vacation_end is None
+                    else isoformat_seconds(self._settings.vacation_end),
+                    "presence_override": self._settings.presence_override.value,
+                    "sleep_override": self._settings.sleep_override.value,
+                },
+                "presence": {
+                    "enabled": self.config.presence.enabled,
+                    "present": self._is_present(),
+                    "override": self._settings.presence_override.value,
+                    "last_seen": presence_snapshot.get("last_seen"),
+                    "last_scan_error": presence_snapshot.get("last_scan_error"),
+                },
+                "sleep": {
+                    "active": self._is_sleep(now),
+                    "override": self._settings.sleep_override.value,
+                    "schedule": [
+                        slot.model_dump() for slot in self.config.thermostat.sleep_schedule
+                    ],
+                },
+                "safety": {
+                    "max_duration_lock": self._max_duration_lock,
+                    "overheat_lock": self._overheat_lock,
+                    "sensor_fault": self._sensor_fault,
+                    "max_heating_duration_s": self.config.thermostat.max_heating_duration_s,
+                    "max_temperature_c": self.config.thermostat.max_temperature_c,
+                    "min_switch_interval_s": self.config.thermostat.min_switch_interval_s,
+                },
+                "history": {
+                    "measurement_interval_s": self.config.storage.measurement_interval_s,
+                    "retention_days": self.config.storage.retention_days,
+                },
+            }
+
+    def _validate_setpoint(self, value: float) -> float:
+        value_f = float(value)
+        if not MIN_SETPOINT_C <= value_f <= MAX_SETPOINT_C:
+            raise ValueError(
+                f"consigne hors limites ({MIN_SETPOINT_C} à {MAX_SETPOINT_C} °C)"
+            )
+        return value_f
+
+    def update_setpoints(
+        self,
+        present: float | None = None,
+        away: float | None = None,
+        sleep: float | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            updated: dict[str, float] = {}
+            if present is not None:
+                self._settings.present_setpoint_c = self._validate_setpoint(present)
+                updated["present"] = self._settings.present_setpoint_c
+            if away is not None:
+                self._settings.absent_setpoint_c = self._validate_setpoint(away)
+                updated["away"] = self._settings.absent_setpoint_c
+            if sleep is not None:
+                self._settings.sleep_setpoint_c = self._validate_setpoint(sleep)
+                updated["sleep"] = self._settings.sleep_setpoint_c
+            if updated:
+                self._save_settings()
+                self._record_event(now, "setpoints_updated", "Consignes mises à jour", updated)
+                self._evaluate(now)
+            return self.status()
+
+    def set_vacation(self, active: bool, end: datetime | None = None) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            if active:
+                if end is not None and end <= now:
+                    raise ValueError("la date de fin des vacances doit être dans le futur")
+                self._settings.vacation_active = True
+                self._settings.vacation_end = end
+                message = "Mode vacances activé"
+            else:
+                self._settings.vacation_active = False
+                self._settings.vacation_end = None
+                message = "Mode vacances désactivé"
+            self._save_settings()
+            self._record_event(
+                now,
+                "vacation",
+                message,
+                {
+                    "active": self._settings.vacation_active,
+                    "end": None
+                    if self._settings.vacation_end is None
+                    else isoformat_seconds(self._settings.vacation_end),
+                },
+            )
+            self._evaluate(now)
+            return self.status()
+
+    def set_presence_override(self, override: PresenceOverride | str) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            parsed = PresenceOverride(override)
+            self._settings.presence_override = parsed
+            self._save_settings()
+            self._record_event(now, "presence_override", f"Présence forcée : {parsed.value}")
+            self._evaluate(now)
+            return self.status()
+
+    def set_sleep_override(self, override: SleepOverride | str) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            parsed = SleepOverride(override)
+            self._settings.sleep_override = parsed
+            self._save_settings()
+            self._record_event(now, "sleep_override", f"Sommeil forcé : {parsed.value}")
+            self._evaluate(now)
+            return self.status()
+
+    def reset_max_duration_lock(self) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            self._max_duration_lock = False
+            if self._heater_on:
+                self._heating_started_at = now
+            self._record_event(now, "safety_reset", "Verrou de durée maximale réarmé")
+            self._evaluate(now)
+            return self.status()

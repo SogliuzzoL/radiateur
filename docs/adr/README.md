@@ -17,3 +17,10 @@ Ce dossier contient les décisions d'architecture du projet au format Architectu
 | [ADR-0001](0001-adopter-gitflow.md) | Adopter Gitflow | Accepté | 2026-12-17 |
 | [ADR-0002](0002-adopter-journal-decisions-architecture.md) | Adopter un journal de décisions d'architecture | Accepté | 2026-12-17 |
 | [ADR-0003](0003-auto-revue-des-pull-requests.md) | Auto-réviser chaque pull request | Accepté | 2026-12-17 |
+| [ADR-0004](0004-stack-python-fastapi-uv.md) | Stack Python avec FastAPI et uv | Accepté | 2026-12-17 |
+| [ADR-0005](0005-service-autonome-sur-la-pi.md) | Service autonome unique sur la Raspberry Pi | Accepté | 2026-12-17 |
+| [ADR-0006](0006-presence-mac-wifi.md) | Détection de présence par adresse MAC Wi-Fi | Accepté | 2026-12-17 |
+| [ADR-0007](0007-modes-et-consignes.md) | Modes, consignes et priorités | Accepté | 2026-12-17 |
+| [ADR-0008](0008-regulation-dht11-et-securite.md) | Régulation avec le DHT11 et règles de sécurité | Accepté | 2026-12-17 |
+| [ADR-0009](0009-radio-433-codesend.md) | Réutiliser l'émetteur RF 433 MHz existant | Accepté | 2026-12-17 |
+| [ADR-0010](0010-ui-locale-et-historique-sqlite.md) | Interface web locale et historique SQLite | Accepté | 2026-12-17 |

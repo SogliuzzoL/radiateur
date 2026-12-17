@@ -43,4 +43,11 @@ Ce fichier décrit les règles que tout agent IA ou contributeur automatique doi
 
 ## Commandes du projet
 
-À compléter dès que la stack et l'outillage seront choisis. Ne pas documenter ici une commande qui n'existe pas encore.
+Outil de gestion Python : **uv** (ne pas utiliser `pip`).
+
+- Installer l'environnement de développement : `uv sync`
+- Lancer les tests : `uv run pytest -q`
+- Lancer le lint : `uv run ruff check .`
+- Lancer le service en local : `RADIATEUR_CONFIG=config.local.toml uv run radiateur`
+- Installer l'extra matériel sur la Raspberry Pi : `uv sync --extra hardware`
+- Exemple de configuration : copier `config.example.toml` vers `config.local.toml` et remplacer les valeurs factices (MAC, codes RF, chemins). Ne jamais committer la configuration réelle.

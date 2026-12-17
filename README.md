@@ -1,39 +1,54 @@
 # Radiateur
 
-Nouvelle version propre du thermostat pour radiateur piloté en RF 433 MHz sur Raspberry Pi.
+Thermostat local pour radiateur piloté en RF 433 MHz sur Raspberry Pi, avec détection de présence Wi-Fi, modes vacances/sommeil/absent et interface web locale.
 
-## Statut
+## Fonctionnalités
 
-Dépôt initialisé, en attente des spécifications fonctionnelles du nouveau projet. Les choix de stack et d'architecture seront documentés par des ADR avant toute implémentation.
+- Régulation de la température avec le DHT11 (médiane glissante, offset, hystérésis configurable).
+- Modes avec priorités : vacances (arrêt), absent (15 °C par défaut), sommeil (18 °C par défaut, plages horaires), présent (21 °C par défaut).
+- Détection de présence du téléphone par adresse MAC sur le Wi-Fi local, délai de confirmation configurable.
+- Sécurités : extinction au démarrage, coupure si capteur muet, protection surchauffe, verrou de durée maximale de chauffe réarmable.
+- Interface web locale responsive : état, consignes, présence, sommeil, vacances, graphiques 24 h / 7 j, événements.
+- Historique SQLite local avec purge configurable.
+- Service systemd fourni dans `deploy/radiateur.service`.
 
-## Contexte
+## Documentation
 
-Ce projet remplace l'ancien dépôt [Thermostat-Radiateur](https://github.com/SogliuzzoL/Thermostat-Radiateur). Le matériel hérité est décrit dans [docs/legacy-context.md](docs/legacy-context.md) : ce document décrit l'existant et ne préjuge pas des choix du nouveau projet.
-
-## Organisation du dépôt
-
-- `AGENTS.md` : règles destinées aux agents IA et aux contributeurs automatiques.
+- `AGENTS.md` : règles pour les agents IA et contributeurs automatiques.
 - `CONTRIBUTING.md` : workflow Gitflow, conventions de commit, processus de PR et de release.
-- `docs/adr/` : décisions d'architecture (ADR) et leur modèle.
-- `docs/legacy-context.md` : inventaire de l'ancien système sur la Raspberry Pi.
-- `CHANGELOG.md` : historique des versions.
-- `SECURITY.md` : signalement des vulnérabilités.
+- `docs/adr/` : décisions d'architecture (ADR-0001 à ADR-0010).
+- `docs/legacy-context.md` : contexte sanitisé de l'ancien thermostat.
+- `CHANGELOG.md`, `SECURITY.md`.
 
-## Workflow Git
+## Installation et développement
 
-Le dépôt suit Gitflow :
+Prérequis : Python 3.11+, [uv](https://docs.astral.sh/uv/). Sur la Raspberry Pi, `arp-scan` est nécessaire pour la détection de présence.
 
-- `main` : versions stables et taguées.
-- `develop` : branche d'intégration.
-- `feature/*`, `fix/*`, `chore/*`, `docs/*`, `refactor/*` : branches de travail créées depuis `develop`.
-- `release/*` : préparation d'une release depuis `develop` vers `main`.
-- `hotfix/*` : correction urgente depuis `main`.
+```bash
+uv sync
+cp config.example.toml config.local.toml
+# Éditer config.local.toml : adresse MAC du téléphone, codes RF réels, chemin de codesend, chemins locaux
+RADIATEUR_CONFIG=config.local.toml uv run radiateur
+```
 
-Tout changement passe par une pull request auto-révisée avant merge. Voir [CONTRIBUTING.md](CONTRIBUTING.md) et l'[ADR 0001](docs/adr/0001-adopter-gitflow.md).
+L'interface est ensuite disponible sur le port configuré (8080 par défaut).
 
-## Feuille de route
+Tests et lint :
 
-À définir avec le propriétaire du projet (périmètre fonctionnel, stack, intégrations, interface de pilotage).
+```bash
+uv run pytest -q
+uv run ruff check .
+```
+
+## Déploiement sur Raspberry Pi
+
+Le service est prévu pour tourner sous un utilisateur système dédié `radiateur`, membre du groupe `gpio`, avec la capacité `CAP_NET_RAW` pour `arp-scan`. Les valeurs réelles restent dans `/etc/radiateur/config.toml` (jamais dans le dépôt).
+
+1. Installer `uv`, `arp-scan` et l'extra matériel : `uv sync --extra hardware`.
+2. Placer le code et l'environnement virtuel dans `/opt/radiateur`, le binaire `codesend` dans `/opt/radiateur/bin/codesend`.
+3. Créer l'utilisateur `radiateur` (groupe `gpio`) et le dossier de données `/var/lib/radiateur`.
+4. Copier la configuration réelle vers `/etc/radiateur/config.toml` en restreignant les permissions.
+5. Installer `deploy/radiateur.service` dans `/etc/systemd/system/`, puis activer et démarrer le service.
 
 ## Licence
 

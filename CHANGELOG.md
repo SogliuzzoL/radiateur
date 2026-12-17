@@ -6,6 +6,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+### Added
+
+- ADR-0004 à ADR-0010 : stack Python/FastAPI/uv, service autonome sur la Pi, présence par MAC Wi-Fi, modes et consignes (présent 21 °C, absent 15 °C, sommeil 18 °C, vacances arrêt), régulation DHT11 et sécurité, radio 433 MHz existante, UI locale et historique SQLite.
+- Cœur du thermostat : configuration TOML validée, stockage SQLite, capteur DHT11 lissé, émetteur RF 433 MHz, détection de présence par MAC, moteur de modes et sécurités, tests pytest et lint Ruff.
+- API FastAPI (`/api/status`, `/api/setpoints`, `/api/vacation`, `/api/presence/override`, `/api/sleep/override`, `/api/safety/reset`, `/api/history`, `/api/events`, `/healthz`).
+- Interface web locale responsive avec graphiques 24 h / 7 j et journal d'événements.
+- Exemple de configuration `config.example.toml` et unité systemd `deploy/radiateur.service`.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
