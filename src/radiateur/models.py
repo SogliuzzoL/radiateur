@@ -30,6 +30,11 @@ class ControllerMode(StrEnum):
     PID = "pid"
 
 
+class PwmMode(StrEnum):
+    FIXED = "fixed"
+    SLIDING = "sliding"
+
+
 @dataclass(frozen=True)
 class SensorReading:
     temperature: float

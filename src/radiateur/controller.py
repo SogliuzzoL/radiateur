@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections import deque
+from datetime import datetime, timedelta
 
 _DERIVATIVE_FILTER_TAU_MIN = 2.0
 
@@ -143,3 +144,109 @@ class PwmScheduler:
                 on_s = self._period_s
             self._scheduled_on_s = on_s
         return self.elapsed_s(now) < self._scheduled_on_s
+
+
+class SlidingWindowPwmScheduler:
+    """Fenêtre glissante : le radiateur est allumé par blocs pour respecter
+    la fraction u(t) sur les `period_s` dernières secondes, sans frontière fixe.
+    """
+
+    def __init__(
+        self,
+        period_s: float,
+        min_pulse_s: float = 60.0,
+        min_off_s: float = 60.0,
+    ) -> None:
+        self._period_s = float(period_s)
+        self._min_pulse_s = float(min_pulse_s)
+        self._min_off_s = float(min_off_s)
+        self._intervals: deque[tuple[datetime, datetime]] = deque()
+        self._on_start: datetime | None = None
+        self._heater_on = False
+        self._last_switch_at: datetime | None = None
+        self._last_duty = 0.0
+
+    @property
+    def period_s(self) -> float:
+        return self._period_s
+
+    @property
+    def duty(self) -> float:
+        return self._last_duty
+
+    @property
+    def scheduled_on_s(self) -> float:
+        return self._last_duty * self._period_s
+
+    @property
+    def heater_on(self) -> bool:
+        return self._heater_on
+
+    def elapsed_s(self, now: datetime) -> float:
+        return self._on_time_s(now)
+
+    def configure(self, period_s: float) -> None:
+        period_s = float(period_s)
+        if period_s != self._period_s:
+            self._period_s = period_s
+            self.reset()
+
+    def reset(self) -> None:
+        self._intervals.clear()
+        self._on_start = None
+        self._heater_on = False
+        self._last_switch_at = None
+        self._last_duty = 0.0
+
+    def _prune(self, now: datetime) -> None:
+        window_start = now - timedelta(seconds=self._period_s)
+        while self._intervals and self._intervals[0][1] <= window_start:
+            self._intervals.popleft()
+
+    def _on_time_s(self, now: datetime) -> float:
+        window_start = now - timedelta(seconds=self._period_s)
+        total = 0.0
+        for start, end in self._intervals:
+            overlap_start = max(start, window_start)
+            overlap_end = min(end, now)
+            if overlap_end > overlap_start:
+                total += (overlap_end - overlap_start).total_seconds()
+        if self._heater_on and self._on_start is not None:
+            overlap_start = max(self._on_start, window_start)
+            if now > overlap_start:
+                total += (now - overlap_start).total_seconds()
+        return total
+
+    def update(self, now: datetime, duty: float) -> bool:
+        duty = min(1.0, max(0.0, float(duty)))
+        self._last_duty = duty
+        self._prune(now)
+        target_on_s = duty * self._period_s
+        on_time_s = self._on_time_s(now)
+
+        if not self._heater_on:
+            min_off_elapsed = (
+                self._last_switch_at is None
+                or (now - self._last_switch_at).total_seconds() >= self._min_off_s
+            )
+            if (
+                duty > 0
+                and target_on_s >= self._min_pulse_s
+                and target_on_s - on_time_s >= self._min_pulse_s
+                and min_off_elapsed
+            ):
+                self._heater_on = True
+                self._on_start = now
+                self._last_switch_at = now
+            return self._heater_on
+
+        min_on_elapsed = (
+            self._on_start is not None
+            and (now - self._on_start).total_seconds() >= self._min_pulse_s
+        )
+        if min_on_elapsed and (duty <= 0 or on_time_s >= target_on_s):
+            self._intervals.append((self._on_start or now, now))
+            self._heater_on = False
+            self._on_start = None
+            self._last_switch_at = now
+        return self._heater_on

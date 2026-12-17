@@ -168,6 +168,7 @@ function renderStatus(status) {
     if ([...periodSelect.options].some((option) => option.value === periodValue)) {
       periodSelect.value = periodValue;
     }
+    $("ctrl-pwm-mode").value = controller.pwm_mode || "fixed";
     $("pid-kp").value = pid.kp ?? 0.3;
     $("pid-ki").value = pid.ki ?? 0.01;
     $("pid-kd").value = pid.kd ?? 0;
@@ -182,13 +183,17 @@ function renderStatus(status) {
   stats.replaceChildren();
   const dutyBar = $("pid-duty-bar");
   if (isPid) {
+    const pwmMode = controller.pwm_mode || "fixed";
     const dutyPct = Math.round(Number(pid.scheduled_duty || 0) * 100);
     const dutyPctClamped = Math.max(0, Math.min(100, dutyPct));
     const onS = Number(pid.scheduled_on_s || 0);
     const elapsedS = Number(pid.elapsed_in_period_s || 0);
     const periodS = Number(pid.period_s || 900);
     dutyBar.style.width = `${dutyPctClamped}%`;
-    $("pid-duty-label").textContent = `${dutyPctClamped} % · ${formatDuration(onS)} ON / ${formatDuration(periodS)}`;
+    $("pid-duty-label").textContent =
+      pwmMode === "sliding"
+        ? `${dutyPctClamped} % sur ${formatDuration(periodS)} (glissante)`
+        : `${dutyPctClamped} % · ${formatDuration(onS)} ON / ${formatDuration(periodS)}`;
     const addStat = (label, value) => {
       const item = document.createElement("div");
       item.className = "pid-stat";
@@ -198,8 +203,11 @@ function renderStatus(status) {
       item.appendChild(strong);
       stats.appendChild(item);
     };
-    addStat("ON prévu", formatDuration(onS));
-    addStat("Période écoulée", `${formatDuration(elapsedS)} / ${formatDuration(periodS)}`);
+    addStat("ON cible", formatDuration(onS));
+    addStat(
+      pwmMode === "sliding" ? "ON fenêtre" : "Période écoulée",
+      `${formatDuration(elapsedS)} / ${formatDuration(periodS)}`,
+    );
     addStat("u(t)", Number(pid.duty || 0).toFixed(2));
     addStat("Intégrale", Number(pid.integral || 0).toFixed(2));
     $("pid-info").textContent =
@@ -568,6 +576,7 @@ function bindEvents() {
         method: "POST",
         body: JSON.stringify({
           controller: $("ctrl-mode").value,
+          pwm_mode: $("ctrl-pwm-mode").value,
           period_s: Number($("ctrl-period").value),
           kp: Number($("pid-kp").value),
           ki: Number($("pid-ki").value),
