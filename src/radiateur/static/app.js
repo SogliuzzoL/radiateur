@@ -264,12 +264,15 @@ function drawChart() {
 
   const styles = getComputedStyle(document.documentElement);
   const tempColor = styles.getPropertyValue("--chart-temp").trim();
+  const humidityColor = styles.getPropertyValue("--chart-humidity").trim();
   const setpointColor = styles.getPropertyValue("--chart-setpoint").trim();
   const heatColor = styles.getPropertyValue("--chart-heat").trim();
   const gridColor = styles.getPropertyValue("--grid").trim();
   const mutedColor = styles.getPropertyValue("--muted").trim();
 
-  const rows = historyData.filter((row) => row.temperature !== null);
+  const rows = historyData.filter(
+    (row) => row.temperature !== null || row.humidity !== null,
+  );
   if (!rows.length) {
     ctx.fillStyle = mutedColor;
     ctx.font = "14px system-ui, sans-serif";
@@ -278,7 +281,7 @@ function drawChart() {
     return;
   }
 
-  const padding = { left: 42, right: 14, top: 14, bottom: 28 };
+  const padding = { left: 42, right: 36, top: 14, bottom: 28 };
   const plotW = width - padding.left - padding.right;
   const plotH = height - padding.top - padding.bottom;
   const values = [];
@@ -296,6 +299,27 @@ function drawChart() {
   minVal = Math.floor(minVal - 1);
   maxVal = Math.ceil(maxVal + 1);
 
+  const humidityValues = rows
+    .filter((row) => row.humidity !== null && row.humidity !== undefined)
+    .map((row) => Number(row.humidity));
+  let humMin = 0;
+  let humMax = 100;
+  const hasHumidity = humidityValues.length > 0;
+  if (hasHumidity) {
+    humMin = Math.min(...humidityValues);
+    humMax = Math.max(...humidityValues);
+    if (humMax - humMin < 15) {
+      const center = (humMin + humMax) / 2;
+      humMin = center - 7.5;
+      humMax = center + 7.5;
+    }
+    humMin = Math.max(0, Math.floor(humMin - 5));
+    humMax = Math.min(100, Math.ceil(humMax + 5));
+    if (humMax - humMin < 10) {
+      humMax = Math.min(100, humMin + 10);
+    }
+  }
+
   const times = rows.map((row) => new Date(row.ts).getTime());
   const minTime = Math.min(...times);
   const maxTime = Math.max(...times);
@@ -303,13 +327,14 @@ function drawChart() {
   const xFor = (ts) => padding.left + ((ts - minTime) / spanTime) * plotW;
   const yFor = (val) =>
     padding.top + (1 - (val - minVal) / (maxVal - minVal)) * plotH;
+  const yForHumidity = (val) =>
+    padding.top + (1 - (val - humMin) / (humMax - humMin)) * plotH;
 
-  // Grille et labels Y
+  // Grille et labels Y (température à gauche, humidité à droite)
   ctx.strokeStyle = gridColor;
   ctx.lineWidth = 1;
   ctx.fillStyle = mutedColor;
   ctx.font = "11px system-ui, sans-serif";
-  ctx.textAlign = "right";
   const yTicks = 4;
   for (let i = 0; i <= yTicks; i += 1) {
     const value = minVal + ((maxVal - minVal) * i) / yTicks;
@@ -318,8 +343,17 @@ function drawChart() {
     ctx.moveTo(padding.left, y);
     ctx.lineTo(width - padding.right, y);
     ctx.stroke();
+    ctx.textAlign = "right";
+    ctx.fillStyle = mutedColor;
     ctx.fillText(`${value.toFixed(0)}°`, padding.left - 6, y + 4);
+    if (hasHumidity) {
+      const humValue = humMin + ((humMax - humMin) * i) / yTicks;
+      ctx.textAlign = "left";
+      ctx.fillStyle = humidityColor;
+      ctx.fillText(`${humValue.toFixed(0)}%`, width - padding.right + 6, y + 4);
+    }
   }
+  ctx.fillStyle = mutedColor;
 
   // Bandes de chauffe
   ctx.fillStyle = heatColor;
@@ -382,6 +416,27 @@ function drawChart() {
   });
   ctx.stroke();
   ctx.setLineDash([]);
+
+  // Ligne d'humidité (axe de droite)
+  if (hasHumidity) {
+    ctx.strokeStyle = humidityColor;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    started = false;
+    rows.forEach((row) => {
+      if (row.humidity === null || row.humidity === undefined) return;
+      const x = xFor(new Date(row.ts).getTime());
+      const y = yForHumidity(Number(row.humidity));
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    });
+    ctx.stroke();
+  }
 
   // Ligne de température
   ctx.strokeStyle = tempColor;

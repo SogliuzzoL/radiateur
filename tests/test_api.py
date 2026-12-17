@@ -113,6 +113,7 @@ def test_history_and_events_endpoints(make_engine, clock):
     measurements = history.json()["measurements"]
     assert len(measurements) == 1
     assert measurements[0]["temperature"] == 20.0
+    assert measurements[0]["humidity"] == 50.0
     assert client.get("/api/history?hours=0").status_code == 422
     assert client.get("/api/history?hours=99999").status_code == 422
 

@@ -6,6 +6,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+### Added
+
+- Courbe d'humidité relative dans le graphique d'historique, sur un axe dédié à droite.
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed
