@@ -4,7 +4,7 @@ Thermostat local pour radiateur piloté en RF 433 MHz sur Raspberry Pi, avec dé
 
 ## Fonctionnalités
 
-- Régulation de la température avec le DHT11 (médiane glissante, offset, hystérésis configurable).
+- Régulation de la température avec le DHT11 (médiane glissante, offset), au choix par hystérésis ou par PID à sortie en duty cycle/PWM lente (période 15 min ou 1 h, Kp/Ki/Kd réglables dans l'UI).
 - Modes avec priorités : vacances (arrêt), absent (15 °C par défaut), sommeil (18 °C par défaut, plages horaires), présent (21 °C par défaut).
 - Détection de présence du téléphone par adresse MAC sur le Wi-Fi local, délai de confirmation configurable ; sans téléphone détecté au démarrage, le mode absent est appliqué immédiatement (sécurité après coupure de courant).
 - Sécurités : extinction au démarrage, coupure si capteur muet, protection surchauffe, verrou de durée maximale de chauffe réarmable.

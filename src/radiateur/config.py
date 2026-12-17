@@ -84,6 +84,13 @@ class ThermostatConfig(BaseModel):
     )
 
 
+class PidConfig(BaseModel):
+    kp: float = Field(default=0.3, ge=0, le=10)
+    ki: float = Field(default=0.01, ge=0, le=10)
+    kd: float = Field(default=0.0, ge=0, le=10)
+    period_s: float = Field(default=900.0, ge=300, le=7200)
+
+
 class StorageConfig(BaseModel):
     database_path: str = "data/radiateur.db"
     measurement_interval_s: float = Field(default=30.0, ge=10, le=300)
@@ -100,6 +107,7 @@ class AppConfig(BaseModel):
     rf: RfConfig
     presence: PresenceConfig = Field(default_factory=PresenceConfig)
     thermostat: ThermostatConfig = Field(default_factory=ThermostatConfig)
+    pid: PidConfig = Field(default_factory=PidConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     log_level: str = "INFO"

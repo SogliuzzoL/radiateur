@@ -302,6 +302,46 @@ def test_rf_supervision_off_retries_after_previous_confirmation(make_engine, clo
     assert supervision["retry_count"] == 1
 
 
+def test_pid_mode_duty_cycle_switches_heater(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    engine.set_control(controller="pid", kp=0.5, ki=0.0, kd=0.0, period_s=600)
+    status = engine.status()
+    assert status["controller"]["mode"] == "pid"
+    assert status["controller"]["pid"]["scheduled_duty"] == 0.5
+    assert status["controller"]["pid"]["scheduled_on_s"] == 300.0
+    assert status["heater_on"] is True
+    assert status["reason"] == "pid:present"
+
+    clock.advance(299)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+    clock.advance(2)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is False
+    assert rf.commands[-1] == "off"
+
+    clock.advance(300)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+
+def test_api_control_settings_persist(make_engine, clock, config, storage):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.set_control(controller="pid", kp=0.45, ki=0.03, kd=0.02, period_s=3600)
+    new_engine, _, _, _ = make_engine(reading=SensorReading(20.0, 50.0))
+    status = new_engine.status()
+    assert status["controller"]["mode"] == "pid"
+    assert status["controller"]["pid"]["kp"] == 0.45
+    assert status["controller"]["pid"]["ki"] == 0.03
+    assert status["controller"]["pid"]["kd"] == 0.02
+    assert status["controller"]["pid"]["period_s"] == 3600.0
+    assert storage.get_kv("runtime_settings_v1") is not None
+
+
 def test_startup_without_phone_is_away_and_does_not_heat(make_engine, clock):
     engine, sensor, rf, presence = make_engine(reading=SensorReading(17.5, 50.0), present=False)
     engine.tick(clock.now)
