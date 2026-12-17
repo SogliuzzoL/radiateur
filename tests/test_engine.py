@@ -331,10 +331,18 @@ def test_pid_mode_duty_cycle_switches_heater(make_engine, clock, config):
 
 def test_api_control_settings_persist(make_engine, clock, config, storage):
     engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
-    engine.set_control(controller="pid", kp=0.45, ki=0.03, kd=0.02, period_s=3600)
+    engine.set_control(
+        controller="pid",
+        pwm_mode="sliding",
+        kp=0.45,
+        ki=0.03,
+        kd=0.02,
+        period_s=3600,
+    )
     new_engine, _, _, _ = make_engine(reading=SensorReading(20.0, 50.0))
     status = new_engine.status()
     assert status["controller"]["mode"] == "pid"
+    assert status["controller"]["pwm_mode"] == "sliding"
     assert status["controller"]["pid"]["kp"] == 0.45
     assert status["controller"]["pid"]["ki"] == 0.03
     assert status["controller"]["pid"]["kd"] == 0.02

@@ -6,6 +6,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+### Added
+
+- Fenêtre PWM glissante (`pwm_mode = "sliding"`) sélectionnable dans l'UI et l'API, en complément de la fenêtre fixe.
+- ADR-0014 documentant la fenêtre glissante.
+
 ### Changed
 
 - Refonte de l'interface web : cartes de synthèse, mise en page responsive, badge de contrôleur, visualisation du duty cycle PID (barre de progression, temps ON prévu, phase, u(t), intégrale), aide intégrée sur le PID et meilleure hiérarchie visuelle.

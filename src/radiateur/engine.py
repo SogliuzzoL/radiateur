@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .config import AppConfig, SleepSlot
-from .controller import PidController, PwmScheduler
-from .models import ControllerMode, Mode, PresenceOverride, SleepOverride
+from .controller import PidController, PwmScheduler, SlidingWindowPwmScheduler
+from .models import ControllerMode, Mode, PresenceOverride, PwmMode, SleepOverride
 from .presence import PresenceDetector
 from .rf import RfTransmitter
 from .sensor import ReadingSmoother, Sensor
@@ -55,6 +55,7 @@ class RuntimeSettings:
     pid_ki: float = 0.01
     pid_kd: float = 0.0
     pid_period_s: float = 900.0
+    pwm_mode: PwmMode = PwmMode.FIXED
 
     @classmethod
     def from_config(cls, config: AppConfig) -> RuntimeSettings:
@@ -68,6 +69,7 @@ class RuntimeSettings:
             pid_ki=pid.ki,
             pid_kd=pid.kd,
             pid_period_s=pid.period_s,
+            pwm_mode=pid.pwm_mode,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -86,6 +88,7 @@ class RuntimeSettings:
             "pid_ki": self.pid_ki,
             "pid_kd": self.pid_kd,
             "pid_period_s": self.pid_period_s,
+            "pwm_mode": self.pwm_mode.value,
         }
 
     @classmethod
@@ -115,6 +118,7 @@ class RuntimeSettings:
             pid_ki=float(data.get("pid_ki", defaults.pid_ki)),
             pid_kd=float(data.get("pid_kd", defaults.pid_kd)),
             pid_period_s=float(data.get("pid_period_s", defaults.pid_period_s)),
+            pwm_mode=PwmMode(data.get("pwm_mode", defaults.pwm_mode.value)),
         )
 
 
@@ -168,12 +172,17 @@ class ThermostatEngine:
             ki=self._settings.pid_ki,
             kd=self._settings.pid_kd,
         )
-        self._pwm = PwmScheduler(period_s=self._settings.pid_period_s)
+        self._pwm: PwmScheduler | SlidingWindowPwmScheduler = self._make_pwm_scheduler()
         self._pid_setpoint: float | None = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
     # ------------------------------------------------------------------ settings
+    def _make_pwm_scheduler(self) -> PwmScheduler | SlidingWindowPwmScheduler:
+        if self._settings.pwm_mode is PwmMode.SLIDING:
+            return SlidingWindowPwmScheduler(period_s=self._settings.pid_period_s)
+        return PwmScheduler(period_s=self._settings.pid_period_s)
+
     def _load_settings(self) -> RuntimeSettings:
         defaults = RuntimeSettings.from_config(self.config)
         raw = self._storage.get_kv(SETTINGS_KEY)
@@ -745,6 +754,7 @@ class ThermostatEngine:
                 },
                 "controller": {
                     "mode": self._settings.controller.value,
+                    "pwm_mode": self._settings.pwm_mode.value,
                     "pid": {
                         "kp": self._settings.pid_kp,
                         "ki": self._settings.pid_ki,
@@ -843,6 +853,7 @@ class ThermostatEngine:
     def set_control(
         self,
         controller: ControllerMode | str | None = None,
+        pwm_mode: PwmMode | str | None = None,
         kp: float | None = None,
         ki: float | None = None,
         kd: float | None = None,
@@ -855,6 +866,10 @@ class ThermostatEngine:
                 parsed = ControllerMode(controller)
                 self._settings.controller = parsed
                 update["controller"] = parsed.value
+            if pwm_mode is not None:
+                parsed_pwm = PwmMode(pwm_mode)
+                self._settings.pwm_mode = parsed_pwm
+                update["pwm_mode"] = parsed_pwm.value
             if kp is not None:
                 value = float(kp)
                 if not 0 <= value <= 10:
@@ -881,9 +896,9 @@ class ThermostatEngine:
                 if not 300 <= value <= 7200:
                     raise ValueError("period_s doit être entre 300 et 7200")
                 self._settings.pid_period_s = value
-                self._pwm.configure(value)
                 update["period_s"] = value
             if update:
+                self._pwm = self._make_pwm_scheduler()
                 self._reset_pid_state()
                 self._save_settings()
                 self._record_event(now, "control_updated", "Régulation mise à jour", update)

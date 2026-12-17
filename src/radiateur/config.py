@@ -9,6 +9,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .models import PwmMode
+
 _MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -105,6 +107,7 @@ class PidConfig(BaseModel):
     ki: float = Field(default=0.01, ge=0, le=10)
     kd: float = Field(default=0.0, ge=0, le=10)
     period_s: float = Field(default=900.0, ge=300, le=7200)
+    pwm_mode: PwmMode = PwmMode.FIXED
 
 
 class StorageConfig(BaseModel):

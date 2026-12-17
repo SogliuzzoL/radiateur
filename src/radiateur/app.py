@@ -51,6 +51,7 @@ class SleepOverrideRequest(BaseModel):
 
 class ControlUpdate(BaseModel):
     controller: Literal["hysteresis", "pid"] | None = None
+    pwm_mode: Literal["fixed", "sliding"] | None = None
     kp: float | None = Field(default=None, ge=0, le=10)
     ki: float | None = Field(default=None, ge=0, le=10)
     kd: float | None = Field(default=None, ge=0, le=10)
@@ -176,6 +177,7 @@ def create_app(
         try:
             return engine.set_control(
                 controller=payload.controller,
+                pwm_mode=payload.pwm_mode,
                 kp=payload.kp,
                 ki=payload.ki,
                 kd=payload.kd,
