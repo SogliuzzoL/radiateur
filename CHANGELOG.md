@@ -6,6 +6,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-17
+
 ### Fixed
 
 - Renvois RF rapides après chaque changement d'état (toutes les 20 s, 3 fois par défaut) pour couvrir les impulsions PWM courtes qu'une supervision basée sur la température ne peut pas confirmer avant l'extinction.
