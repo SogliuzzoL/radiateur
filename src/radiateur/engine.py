@@ -133,6 +133,12 @@ class ThermostatEngine:
         self._last_logged_mode: Mode | None = None
         self._last_measurement_at: datetime | None = None
         self._last_prune_at: datetime | None = None
+        self._rf_command: str | None = None
+        self._rf_baseline_temperature: float | None = None
+        self._rf_command_sent_at: datetime | None = None
+        self._rf_confirmed = False
+        self._rf_retry_count = 0
+        self._rf_last_retry_at: datetime | None = None
         self._settings = self._load_settings()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -244,6 +250,117 @@ class ThermostatEngine:
         return Mode.PRESENT, settings.present_setpoint_c
 
     # ------------------------------------------------------------------ control
+    def _begin_rf_supervision(self, command: str, now: datetime) -> None:
+        self._rf_command = command
+        self._rf_baseline_temperature = self._temperature
+        self._rf_command_sent_at = now
+        self._rf_confirmed = False
+        self._rf_retry_count = 0
+        self._rf_last_retry_at = None
+
+    def _supervise_rf(self, now: datetime) -> None:
+        if (
+            self._rf_command is None
+            or self._temperature is None
+            or self._sensor_fault
+            or self._startup_off_pending
+        ):
+            return
+        if self._rf_baseline_temperature is None or self._rf_command_sent_at is None:
+            self._rf_baseline_temperature = self._temperature
+            self._rf_command_sent_at = now
+            return
+        if self._rf_confirmed:
+            return
+        baseline = self._rf_baseline_temperature
+        delta = round(self._temperature - baseline, 2)
+        window_s = self.config.rf.confirmation_window_s
+        threshold = self.config.rf.confirmation_delta_c
+        elapsed = (now - self._rf_command_sent_at).total_seconds()
+
+        if self._rf_command == "on":
+            if delta >= threshold:
+                self._rf_confirmed = True
+                self._record_event(
+                    now,
+                    "rf_confirmed",
+                    f"Signal RF ON confirmé (hausse de {delta:+.2f} °C)",
+                    {
+                        "command": "on",
+                        "temperature": self._temperature,
+                        "baseline_temperature": baseline,
+                        "delta_c": delta,
+                        "retry_count": self._rf_retry_count,
+                    },
+                )
+                return
+            if elapsed < window_s:
+                return
+            try:
+                self._rf.send_on()
+            except Exception as exc:
+                logger.error("échec du renvoi RF ON : %s", exc)
+                self._record_event(now, "rf_error", "Échec du renvoi RF ON")
+                self._rf_command_sent_at = now
+                return
+            self._rf_retry_count += 1
+            self._rf_last_retry_at = now
+            self._rf_command_sent_at = now
+            self._record_event(
+                now,
+                "rf_retry",
+                "Signal RF ON renvoyé : aucune hausse détectée",
+                {
+                    "command": "on",
+                    "temperature": self._temperature,
+                    "baseline_temperature": baseline,
+                    "delta_c": delta,
+                    "retry_count": self._rf_retry_count,
+                },
+            )
+            return
+
+        if elapsed < window_s:
+            return
+        if delta >= threshold:
+            try:
+                self._rf.send_off()
+            except Exception as exc:
+                logger.error("échec du renvoi RF OFF : %s", exc)
+                self._record_event(now, "rf_error", "Échec du renvoi RF OFF")
+                self._rf_command_sent_at = now
+                return
+            self._rf_retry_count += 1
+            self._rf_last_retry_at = now
+            self._rf_baseline_temperature = self._temperature
+            self._rf_command_sent_at = now
+            self._record_event(
+                now,
+                "rf_retry",
+                "Signal RF OFF renvoyé : température en hausse malgré l'arrêt",
+                {
+                    "command": "off",
+                    "temperature": self._temperature,
+                    "baseline_temperature": baseline,
+                    "delta_c": delta,
+                    "retry_count": self._rf_retry_count,
+                },
+            )
+            return
+        self._rf_confirmed = True
+        self._record_event(
+            now,
+            "rf_confirmed",
+            f"Signal RF OFF confirmé (variation {delta:+.2f} °C)",
+            {
+                "command": "off",
+                "temperature": self._temperature,
+                "baseline_temperature": baseline,
+                "delta_c": delta,
+                "retry_count": self._rf_retry_count,
+            },
+        )
+
     def _apply_heater(
         self,
         now: datetime,
@@ -263,6 +380,7 @@ class ThermostatEngine:
             self._heater_on = False
             self._heating_started_at = None
             self._last_switch_at = None
+            self._begin_rf_supervision("off", now)
             self._record_event(now, "startup_off", "Extinction de sécurité au démarrage")
             return
         if desired == self._heater_on:
@@ -273,6 +391,7 @@ class ThermostatEngine:
                 self._heater_on = True
                 self._heating_started_at = now
                 self._last_switch_at = now
+                self._begin_rf_supervision("on", now)
                 self._record_event(
                     now,
                     "heater_on",
@@ -289,6 +408,7 @@ class ThermostatEngine:
                 self._heater_on = False
                 self._heating_started_at = None
                 self._last_switch_at = now
+                self._begin_rf_supervision("off", now)
                 self._record_event(
                     now,
                     "heater_off",
@@ -382,6 +502,7 @@ class ThermostatEngine:
 
         self._last_reason = reason
         self._apply_heater(now, desired, mode, setpoint, reason)
+        self._supervise_rf(now)
 
     # ------------------------------------------------------------------ history
     def record_measurement(self, now: datetime | None = None) -> None:
@@ -545,6 +666,25 @@ class ThermostatEngine:
                 "history": {
                     "measurement_interval_s": self.config.storage.measurement_interval_s,
                     "retention_days": self.config.storage.retention_days,
+                },
+                "rf_supervision": {
+                    "command": self._rf_command,
+                    "confirmed": self._rf_confirmed
+                    if self._rf_baseline_temperature is not None
+                    else None,
+                    "baseline_temperature": self._rf_baseline_temperature,
+                    "temperature_delta_c": None
+                    if self._rf_baseline_temperature is None or self._temperature is None
+                    else round(self._temperature - self._rf_baseline_temperature, 2),
+                    "sent_at": None
+                    if self._rf_command_sent_at is None
+                    else isoformat_seconds(self._rf_command_sent_at),
+                    "retry_count": self._rf_retry_count,
+                    "last_retry_at": None
+                    if self._rf_last_retry_at is None
+                    else isoformat_seconds(self._rf_last_retry_at),
+                    "confirmation_window_s": self.config.rf.confirmation_window_s,
+                    "confirmation_delta_c": self.config.rf.confirmation_delta_c,
                 },
             }
 

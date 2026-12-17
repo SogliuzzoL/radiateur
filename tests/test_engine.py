@@ -198,6 +198,86 @@ def test_state_persisted_across_engines(make_engine, config, storage, clock):
     assert settings["presence_override"] == "absent"
 
 
+def test_rf_supervision_on_retries_when_temperature_stays_flat(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+    assert engine.status()["rf_supervision"]["command"] == "on"
+    assert engine.status()["rf_supervision"]["confirmed"] is False
+
+    sensor.reading = SensorReading(20.0, 50.0)
+    clock.advance(config.rf.confirmation_window_s - 10)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+
+    clock.advance(20)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on", "on"]
+    supervision = engine.status()["rf_supervision"]
+    assert supervision["retry_count"] == 1
+    assert supervision["confirmed"] is False
+
+
+def test_rf_supervision_on_confirms_when_temperature_rises(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+
+    sensor.reading = SensorReading(20.5, 50.0)
+    clock.advance(300)
+    engine.tick(clock.now)
+    supervision = engine.status()["rf_supervision"]
+    assert supervision["confirmed"] is True
+    assert supervision["temperature_delta_c"] == 0.5
+    assert rf.commands == ["off", "on"]
+
+    clock.advance(config.rf.confirmation_window_s + 10)
+    engine.tick(clock.now)
+    assert rf.commands == ["off", "on"]
+    assert any(event["type"] == "rf_confirmed" for event in engine.events(20))
+
+
+def test_rf_supervision_off_retries_on_unexpected_rise(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    assert engine.status()["heater_on"] is True
+
+    engine.set_vacation(True)
+    assert engine.status()["rf_supervision"]["command"] == "off"
+    assert rf.commands[-1] == "off"
+
+    sensor.reading = SensorReading(21.0, 50.0)
+    clock.advance(config.rf.confirmation_window_s + 1)
+    engine.tick(clock.now)
+    assert rf.commands[-2:] == ["off", "off"]
+    supervision = engine.status()["rf_supervision"]
+    assert supervision["retry_count"] == 1
+    assert supervision["confirmed"] is False
+
+
+def test_rf_supervision_off_confirms_when_temperature_falls(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    engine.set_vacation(True)
+    commands_before = list(rf.commands)
+
+    sensor.reading = SensorReading(19.0, 50.0)
+    clock.advance(config.rf.confirmation_window_s + 1)
+    engine.tick(clock.now)
+    assert rf.commands == commands_before
+    supervision = engine.status()["rf_supervision"]
+    assert supervision["confirmed"] is True
+    assert supervision["temperature_delta_c"] == -1.0
+
+
 def test_measurement_history(make_engine, clock, storage):
     engine, sensor, rf, presence = make_engine()
     engine.tick(clock.now)
