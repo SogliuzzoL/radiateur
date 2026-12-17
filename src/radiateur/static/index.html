@@ -3,43 +3,93 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f172a">
   <title>Radiateur</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <h1>Radiateur</h1>
-      <p class="subtitle">Thermostat local · 433 MHz</p>
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">R</div>
+      <div>
+        <h1>Radiateur</h1>
+        <p class="subtitle">Thermostat local · 433 MHz</p>
+      </div>
     </div>
-    <div id="connection-badge" class="badge neutral">Connexion…</div>
+    <div class="topbar-meta">
+      <span class="muted small" id="last-sync">Mis à jour : --</span>
+      <div id="connection-badge" class="badge neutral">Connexion…</div>
+    </div>
   </header>
 
   <main>
-    <section class="hero card">
-      <div class="hero-temp">
-        <span id="temperature">--</span><span class="unit">°C</span>
+    <section class="summary-grid" aria-label="Résumé">
+      <article class="card metric-card temp-card">
+        <span class="metric-label">Température</span>
+        <div class="hero-temp">
+          <span id="temperature">--</span><span class="unit">°C</span>
+        </div>
+        <span class="muted small" id="last-reading">Dernière lecture : --</span>
+      </article>
+
+      <article class="card metric-card">
+        <span class="metric-label">Consigne active</span>
+        <div class="metric-value">
+          <span id="target-setpoint">--</span><span class="unit">°C</span>
+        </div>
+        <span class="pill" id="mode-pill">Mode : --</span>
+      </article>
+
+      <article class="card metric-card">
+        <span class="metric-label">Radiateur</span>
+        <div class="metric-value">
+          <span class="pill" id="heater-pill">--</span>
+        </div>
+        <span class="muted small" id="status-detail">--</span>
+      </article>
+
+      <article class="card metric-card">
+        <span class="metric-label">Humidité</span>
+        <div class="metric-value">
+          <span id="humidity">--</span><span class="unit">%</span>
+        </div>
+        <span class="muted small" id="rf-supervision">Signal RF : --</span>
+      </article>
+    </section>
+
+    <section id="alert-zone" class="alerts" aria-live="polite"></section>
+
+    <section class="card chart-card">
+      <div class="card-head">
+        <div>
+          <h2>Historique</h2>
+          <p class="muted small">Température, humidité et consigne</p>
+        </div>
+        <div class="segmented small" id="history-range">
+          <button type="button" data-hours="24" class="active">24 h</button>
+          <button type="button" data-hours="168">7 j</button>
+        </div>
       </div>
-      <div class="hero-meta">
-        <div class="pill-row">
-          <span class="pill" id="mode-pill">Mode : --</span>
-          <span class="pill" id="heater-pill">Radiateur : --</span>
-        </div>
-        <div class="muted">
-          Consigne <strong id="target-setpoint">--</strong> °C
-          · Humidité <strong id="humidity">--</strong> %
-        </div>
-        <div class="muted small" id="status-detail">--</div>
-        <div class="muted small" id="rf-supervision">Signal RF : --</div>
-        <div class="muted small" id="last-reading">Dernière lecture : --</div>
+      <div class="chart-wrap">
+        <canvas id="history-chart" height="260"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot temp"></i>Température (°C)</span>
+        <span><i class="dot humidity"></i>Humidité (%)</span>
+        <span><i class="dot setpoint"></i>Consigne</span>
+        <span><i class="dot heat"></i>Chauffe</span>
       </div>
     </section>
 
-    <section id="alert-zone" class="alerts"></section>
-
-    <section class="grid">
-      <article class="card">
-        <h2>Régulation</h2>
+    <section class="grid controls-grid">
+      <article class="card control-card pid-card">
+        <div class="card-head">
+          <div>
+            <h2>Régulation</h2>
+            <p class="muted small">Contrôleur et réglages du duty cycle</p>
+          </div>
+          <span class="hint-badge" id="controller-badge">--</span>
+        </div>
         <form id="control-form" class="form-grid">
           <label>Mode
             <select id="ctrl-mode">
@@ -53,6 +103,12 @@
               <option value="3600">1 h</option>
             </select>
           </label>
+          <label>Fenêtre PWM
+            <select id="ctrl-pwm-mode">
+              <option value="fixed">Fixe</option>
+              <option value="sliding">Glissante</option>
+            </select>
+          </label>
           <label>Kp
             <input id="pid-kp" type="number" step="0.01" min="0" max="10">
           </label>
@@ -64,11 +120,34 @@
           </label>
           <button type="submit" class="btn primary">Appliquer</button>
         </form>
-        <p class="muted small" id="pid-info">--</p>
+
+        <div class="pid-live" id="pid-live">
+          <div class="pid-live-head">
+            <span>Sortie PID</span>
+            <strong id="pid-duty-label">--</strong>
+          </div>
+          <div class="progress" aria-hidden="true">
+            <div id="pid-duty-bar" class="progress-fill"></div>
+          </div>
+          <div class="pid-stats" id="pid-stats"></div>
+          <p class="muted small" id="pid-info">--</p>
+        </div>
+
+        <details class="help">
+          <summary>Comment fonctionne le PID ?</summary>
+          <p>Le PID calcule <strong>u(t)</strong> entre 0 et 1 à partir de l'écart entre la
+            consigne et la température. Sur chaque période PWM, le radiateur est allumé pendant
+            <strong>u × période</strong>, puis éteint le reste du temps : u est donc un taux
+            d'activité moyen.</p>
+          <p><strong>Kp</strong> réagit à l'écart actuel, <strong>Ki</strong> cumule les petits
+            écarts persistants et <strong>Kd</strong> amortit les variations rapides. Pour un
+            radiateur à huile, une période de 1 h lisse davantage les cycles.</p>
+        </details>
       </article>
 
-      <article class="card">
+      <article class="card control-card">
         <h2>Consignes</h2>
+        <p class="muted small">Températures cibles selon la situation</p>
         <form id="setpoints-form" class="form-grid">
           <label>Présent (°C)
             <input id="sp-present" type="number" step="0.5" min="5" max="30" required>
@@ -83,10 +162,10 @@
         </form>
       </article>
 
-      <article class="card">
+      <article class="card control-card">
         <h2>Présence</h2>
         <p class="muted" id="presence-info">--</p>
-        <div class="segmented" id="presence-buttons">
+        <div class="segmented full" id="presence-buttons">
           <button type="button" data-override="auto">Auto</button>
           <button type="button" data-override="present">Présent</button>
           <button type="button" data-override="absent">Absent</button>
@@ -94,17 +173,17 @@
         <p class="muted small" id="presence-last">--</p>
       </article>
 
-      <article class="card">
+      <article class="card control-card">
         <h2>Sommeil</h2>
         <p class="muted" id="sleep-info">--</p>
-        <div class="segmented" id="sleep-buttons">
+        <div class="segmented full" id="sleep-buttons">
           <button type="button" data-override="auto">Auto</button>
           <button type="button" data-override="sleep">Dodo</button>
           <button type="button" data-override="awake">Éveillé</button>
         </div>
       </article>
 
-      <article class="card">
+      <article class="card control-card">
         <h2>Vacances</h2>
         <label class="switch-row">
           <input type="checkbox" id="vacation-toggle">
@@ -115,35 +194,21 @@
         </label>
         <button type="button" id="vacation-save" class="btn">Mettre à jour</button>
       </article>
+
+      <article class="card control-card" id="safety-card" hidden>
+        <h2>Sécurité</h2>
+        <p id="safety-message"></p>
+        <button type="button" id="safety-reset" class="btn danger">Réarmer</button>
+      </article>
     </section>
 
-    <section class="card">
+    <section class="card events-card">
       <div class="card-head">
-        <h2>Historique</h2>
-        <div class="segmented small" id="history-range">
-          <button type="button" data-hours="24" class="active">24 h</button>
-          <button type="button" data-hours="168">7 j</button>
+        <div>
+          <h2>Derniers événements</h2>
+          <p class="muted small">Changements de mode, commandes RF et sécurités</p>
         </div>
       </div>
-      <div class="chart-wrap">
-        <canvas id="history-chart" height="240"></canvas>
-      </div>
-      <div class="legend">
-        <span><i class="dot temp"></i>Température (°C)</span>
-        <span><i class="dot humidity"></i>Humidité (%)</span>
-        <span><i class="dot setpoint"></i>Consigne</span>
-        <span><i class="dot heat"></i>Chauffe</span>
-      </div>
-    </section>
-
-    <section class="card" id="safety-card" hidden>
-      <h2>Sécurité</h2>
-      <p id="safety-message"></p>
-      <button type="button" id="safety-reset" class="btn danger">Réarmer</button>
-    </section>
-
-    <section class="card">
-      <h2>Derniers événements</h2>
       <ul id="events-list" class="events"></ul>
     </section>
   </main>

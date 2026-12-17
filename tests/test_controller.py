@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from radiateur.controller import PidController, PwmScheduler
+from radiateur.controller import PidController, PwmScheduler, SlidingWindowPwmScheduler
 
 
 def test_pid_proportional_and_clamp():
@@ -80,6 +80,37 @@ def test_pwm_scheduler_splits_cycle_and_resets_each_period():
     assert pwm.update(t0 + timedelta(seconds=900), 0.5) is True
     assert pwm.scheduled_on_s == 450.0
     assert pwm.duty == 0.5
+
+
+def test_sliding_pwm_starts_on_and_tracks_duty():
+    pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60)
+    t0 = datetime(2026, 1, 15, 12, 0, 0)
+    assert pwm.update(t0, 0.2) is True
+    assert pwm.update(t0 + timedelta(seconds=179), 0.2) is True
+    assert pwm.update(t0 + timedelta(seconds=180), 0.2) is False
+    assert pwm.update(t0 + timedelta(seconds=959), 0.2) is False
+    assert pwm.update(t0 + timedelta(seconds=960), 0.2) is True
+    assert pwm.update(t0 + timedelta(seconds=1140), 0.2) is False
+
+
+def test_sliding_pwm_average_matches_duty_over_long_run():
+    pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60)
+    t0 = datetime(2026, 1, 15, 12, 0, 0)
+    on_seconds = 0
+    total = 0
+    for second in range(0, 3 * 3600 + 1):
+        now = t0 + timedelta(seconds=second)
+        if pwm.update(now, 0.2):
+            on_seconds += 1
+        total += 1
+    assert on_seconds / total == pytest.approx(0.2, abs=0.03)
+
+
+def test_sliding_pwm_stops_quickly_when_duty_becomes_zero():
+    pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60)
+    t0 = datetime(2026, 1, 15, 12, 0, 0)
+    assert pwm.update(t0, 0.5) is True
+    assert pwm.update(t0 + timedelta(seconds=60), 0.0) is False
 
 
 def test_pwm_scheduler_minimum_pulse_and_off():

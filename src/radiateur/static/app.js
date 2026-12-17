@@ -92,8 +92,22 @@ function toLocalInputValue(iso) {
   )}:${pad(date.getMinutes())}`;
 }
 
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total < 60) return `${total} s`;
+  if (total < 3600) {
+    const min = Math.floor(total / 60);
+    const rem = total % 60;
+    return rem ? `${min} min ${rem} s` : `${min} min`;
+  }
+  const hours = Math.floor(total / 3600);
+  const min = Math.round((total % 3600) / 60);
+  return min ? `${hours} h ${min} min` : `${hours} h`;
+}
+
 function renderStatus(status) {
   currentStatus = status;
+  $("last-sync").textContent = `Mis à jour : ${new Date().toLocaleTimeString("fr-FR")}`;
   const temp = status.temperature;
   $("temperature").textContent =
     temp === null || temp === undefined ? "--" : Number(temp).toFixed(1);
@@ -101,11 +115,12 @@ function renderStatus(status) {
     status.humidity === null || status.humidity === undefined
       ? "--"
       : Number(status.humidity).toFixed(0);
-  $("mode-pill").textContent = `Mode : ${MODE_LABELS[status.mode] || status.mode}`;
+  const modePill = $("mode-pill");
+  modePill.textContent = `Mode : ${MODE_LABELS[status.mode] || status.mode}`;
+  modePill.className = `pill mode-${status.mode}`;
   const heaterPill = $("heater-pill");
-  heaterPill.textContent = `Radiateur : ${status.heater_on ? "ALLUMÉ" : "éteint"}`;
-  heaterPill.classList.toggle("on", Boolean(status.heater_on));
-  heaterPill.classList.toggle("off", !status.heater_on);
+  heaterPill.textContent = status.heater_on ? "Allumé" : "Éteint";
+  heaterPill.className = `pill ${status.heater_on ? "on" : "off"}`;
   $("target-setpoint").textContent =
     status.target_setpoint === null || status.target_setpoint === undefined
       ? "off"
@@ -153,23 +168,55 @@ function renderStatus(status) {
     if ([...periodSelect.options].some((option) => option.value === periodValue)) {
       periodSelect.value = periodValue;
     }
+    $("ctrl-pwm-mode").value = controller.pwm_mode || "fixed";
     $("pid-kp").value = pid.kp ?? 0.3;
     $("pid-ki").value = pid.ki ?? 0.01;
     $("pid-kd").value = pid.kd ?? 0;
   }
-  if (controller.mode === "pid") {
+  const isPid = controller.mode === "pid";
+  const controllerBadge = $("controller-badge");
+  controllerBadge.textContent = isPid ? "PID duty cycle" : "Hystérésis";
+  controllerBadge.classList.toggle("active", isPid);
+  const pidLive = $("pid-live");
+  pidLive.classList.toggle("inactive", !isPid);
+  const stats = $("pid-stats");
+  stats.replaceChildren();
+  const dutyBar = $("pid-duty-bar");
+  if (isPid) {
+    const pwmMode = controller.pwm_mode || "fixed";
     const dutyPct = Math.round(Number(pid.scheduled_duty || 0) * 100);
+    const dutyPctClamped = Math.max(0, Math.min(100, dutyPct));
     const onS = Number(pid.scheduled_on_s || 0);
     const elapsedS = Number(pid.elapsed_in_period_s || 0);
-    const periodMin = Math.round(Number(pid.period_s || 900) / 60);
-    const onMin = Math.round((onS / 60) * 10) / 10;
-    const elapsedMin = Math.round((elapsedS / 60) * 10) / 10;
+    const periodS = Number(pid.period_s || 900);
+    dutyBar.style.width = `${dutyPctClamped}%`;
+    $("pid-duty-label").textContent =
+      pwmMode === "sliding"
+        ? `${dutyPctClamped} % sur ${formatDuration(periodS)} (glissante)`
+        : `${dutyPctClamped} % · ${formatDuration(onS)} ON / ${formatDuration(periodS)}`;
+    const addStat = (label, value) => {
+      const item = document.createElement("div");
+      item.className = "pid-stat";
+      item.textContent = label;
+      const strong = document.createElement("strong");
+      strong.textContent = value;
+      item.appendChild(strong);
+      stats.appendChild(item);
+    };
+    addStat("ON cible", formatDuration(onS));
+    addStat(
+      pwmMode === "sliding" ? "ON fenêtre" : "Période écoulée",
+      `${formatDuration(elapsedS)} / ${formatDuration(periodS)}`,
+    );
+    addStat("u(t)", Number(pid.duty || 0).toFixed(2));
+    addStat("Intégrale", Number(pid.integral || 0).toFixed(2));
     $("pid-info").textContent =
-      `PID actif : duty ${dutyPct} % · ${onMin} min ON / ${periodMin} min` +
-      ` (${elapsedMin} min écoulées, u=${Number(pid.duty || 0).toFixed(2)},` +
-      ` I=${Number(pid.integral || 0).toFixed(2)})`;
+      `Erreur ${Number(pid.error_c || 0) >= 0 ? "+" : ""}${Number(pid.error_c || 0).toFixed(2)} °C` +
+      ` · Kp ${Number(pid.kp || 0)} · Ki ${Number(pid.ki || 0)} · Kd ${Number(pid.kd || 0)}`;
   } else {
-    $("pid-info").textContent = "Régulation par hystérésis active";
+    dutyBar.style.width = "0%";
+    $("pid-duty-label").textContent = "Hystérésis";
+    $("pid-info").textContent = "Régulation par seuils autour de la consigne (±0,5 °C).";
   }
 
   const presence = status.presence;
@@ -529,6 +576,7 @@ function bindEvents() {
         method: "POST",
         body: JSON.stringify({
           controller: $("ctrl-mode").value,
+          pwm_mode: $("ctrl-pwm-mode").value,
           period_s: Number($("ctrl-period").value),
           kp: Number($("pid-kp").value),
           ki: Number($("pid-ki").value),

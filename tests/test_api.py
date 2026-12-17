@@ -132,6 +132,7 @@ def test_control_endpoint_switches_to_pid(make_engine, clock):
         "/api/control",
         json={
             "controller": "pid",
+            "pwm_mode": "sliding",
             "period_s": 3600,
             "kp": 0.4,
             "ki": 0.02,
@@ -141,6 +142,7 @@ def test_control_endpoint_switches_to_pid(make_engine, clock):
     assert response.status_code == 200
     controller = response.json()["controller"]
     assert controller["mode"] == "pid"
+    assert controller["pwm_mode"] == "sliding"
     assert controller["pid"]["kp"] == 0.4
     assert controller["pid"]["ki"] == 0.02
     assert controller["pid"]["kd"] == 0.01

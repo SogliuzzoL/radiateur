@@ -45,6 +45,7 @@ kp = 0.3
 ki = 0.01
 kd = 0.0
 period_s = 900
+pwm_mode = "fixed"
 
 [storage]
 database_path = "/var/lib/radiateur/radiateur.db"
