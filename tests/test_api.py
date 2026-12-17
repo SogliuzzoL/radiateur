@@ -125,6 +125,30 @@ def test_history_and_events_endpoints(make_engine, clock):
     assert client.get("/api/events?limit=0").status_code == 422
 
 
+def test_control_endpoint_switches_to_pid(make_engine, clock):
+    client, engine, _, _, _ = build_client(make_engine, clock)
+    assert client.get("/api/status").json()["controller"]["mode"] == "hysteresis"
+    response = client.post(
+        "/api/control",
+        json={
+            "controller": "pid",
+            "period_s": 3600,
+            "kp": 0.4,
+            "ki": 0.02,
+            "kd": 0.01,
+        },
+    )
+    assert response.status_code == 200
+    controller = response.json()["controller"]
+    assert controller["mode"] == "pid"
+    assert controller["pid"]["kp"] == 0.4
+    assert controller["pid"]["ki"] == 0.02
+    assert controller["pid"]["kd"] == 0.01
+    assert controller["pid"]["period_s"] == 3600.0
+    assert client.post("/api/control", json={"controller": "bogus"}).status_code == 422
+    assert client.post("/api/control", json={"period_s": 100}).status_code == 422
+
+
 def test_safety_reset_endpoint(make_engine, clock, config):
     client, engine, _, rf, _ = build_client(make_engine, clock)
     clock.advance(config.thermostat.max_heating_duration_s + 1)
