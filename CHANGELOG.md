@@ -6,6 +6,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
 ### Fixed
 
 - La présence démarre en état absent : sans téléphone détecté au démarrage, le thermostat passe immédiatement en mode absent (15 °C) au lieu de chauffer pendant le délai de grâce.
