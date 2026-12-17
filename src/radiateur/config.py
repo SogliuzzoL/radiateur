@@ -34,6 +34,7 @@ class RfConfig(BaseModel):
     confirmation_delta_c: float = Field(default=0.5, ge=0.1, le=3.0)
     retry_interval_s: float = Field(default=20.0, ge=5, le=300)
     retry_count: int = Field(default=3, ge=0, le=10)
+    state_refresh_interval_s: float = Field(default=300.0, ge=0, le=3600)
 
     @model_validator(mode="after")
     def _different_codes(self) -> RfConfig:

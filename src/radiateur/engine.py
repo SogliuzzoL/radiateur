@@ -355,6 +355,23 @@ class ThermostatEngine:
         threshold = self.config.rf.confirmation_delta_c
         elapsed = (now - self._rf_command_sent_at).total_seconds()
 
+        refresh_s = self.config.rf.state_refresh_interval_s
+        if (
+            refresh_s > 0
+            and self._rf_last_tx_at is not None
+            and (now - self._rf_last_tx_at).total_seconds() >= refresh_s
+        ):
+            try:
+                if self._rf_command == "on":
+                    self._rf.send_on()
+                else:
+                    self._rf.send_off()
+                logger.info("rafraîchissement périodique de la commande RF %s", self._rf_command)
+            except Exception as exc:
+                logger.error("échec du rafraîchissement RF %s : %s", self._rf_command, exc)
+            self._rf_last_tx_at = now
+            return
+
         if self._rf_command == "on":
             if self._rf_confirmed:
                 return
@@ -435,19 +452,20 @@ class ThermostatEngine:
                 },
             )
             return
-        self._rf_confirmed = True
-        self._record_event(
-            now,
-            "rf_confirmed",
-            f"Signal RF OFF confirmé (variation {delta:+.2f} °C)",
-            {
-                "command": "off",
-                "temperature": self._temperature,
-                "baseline_temperature": baseline,
-                "delta_c": delta,
-                "retry_count": self._rf_retry_count,
-            },
-        )
+        if not self._rf_confirmed:
+            self._rf_confirmed = True
+            self._record_event(
+                now,
+                "rf_confirmed",
+                f"Signal RF OFF confirmé (variation {delta:+.2f} °C)",
+                {
+                    "command": "off",
+                    "temperature": self._temperature,
+                    "baseline_temperature": baseline,
+                    "delta_c": delta,
+                    "retry_count": self._rf_retry_count,
+                },
+            )
 
     def _apply_heater(
         self,

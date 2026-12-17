@@ -6,6 +6,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-18
+
+### Fixed
+
+- Rafraîchissement périodique de la commande RF courante (`state_refresh_interval_s`, 300 s) pour resynchroniser la prise même si une trame OFF ou ON a été perdue.
+- Correction des événements `rf_confirmed` OFF répétés à chaque cycle.
+
 ## [0.5.2] - 2026-12-17
 
 ### Fixed
