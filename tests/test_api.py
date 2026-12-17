@@ -31,6 +31,8 @@ def test_index_static_status_and_health(make_engine, clock):
     assert status["heater_on"] is True
     assert status["settings"]["present_setpoint_c"] == 21.0
     assert status["presence"]["present"] is True
+    assert status["rf_supervision"]["command"] == "on"
+    assert status["rf_supervision"]["confirmed"] is False
 
     health = client.get("/healthz").json()
     assert health["status"] == "ok"

@@ -6,6 +6,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- Supervision RF par la température : renvoi du signal ON si la température ne monte pas assez vite, renvoi du signal OFF si elle continue de monter après l'arrêt, confirmation, compteur de renvois et événements dédiés.
+- Affichage de l'état de supervision RF dans l'interface web et dans `/api/status`.
+- ADR-0011 documentant la supervision RF.
+
 ## [0.2.1] - 2026-12-17
 
 ### Fixed
