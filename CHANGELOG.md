@@ -6,6 +6,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
 ### Fixed
 
 - Détection de présence : scan ARP ciblé sur l'IP configurée du téléphone (fiable et rapide) avec repli automatique sur le balayage complet du réseau local.
