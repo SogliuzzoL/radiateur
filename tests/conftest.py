@@ -107,6 +107,7 @@ def config(tmp_path) -> AppConfig:
             off_code=222222,
             repeats=1,
             repeat_delay_s=0,
+            retry_count=0,
         ),
         presence=PresenceConfig(
             enabled=True,
