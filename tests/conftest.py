@@ -108,6 +108,7 @@ def config(tmp_path) -> AppConfig:
             repeats=1,
             repeat_delay_s=0,
             retry_count=0,
+            state_refresh_interval_s=0,
         ),
         presence=PresenceConfig(
             enabled=True,
