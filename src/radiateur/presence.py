@@ -77,9 +77,9 @@ class WifiMacPresenceDetector:
         self._scanner = scanner
         self._phone_mac = normalize_mac(phone_mac)
         self._absent_grace_s = float(absent_grace_s)
-        self._present = True
+        # Fail-safe : sans detection du telephone, on se considere absent.
+        self._present = False
         self._last_seen: datetime | None = None
-        self._absent_since: datetime | None = None
         self._last_error: str | None = None
 
     def poll(self, now: datetime) -> None:
@@ -91,18 +91,14 @@ class WifiMacPresenceDetector:
         self._last_error = None
         if self._phone_mac in {mac.upper() for mac in macs}:
             self._last_seen = now
-            self._absent_since = None
             self._present = True
             return
         if not self._present:
             return
-        if self._last_seen is not None:
-            since = self._last_seen
-        else:
-            if self._absent_since is None:
-                self._absent_since = now
-            since = self._absent_since
-        if (now - since).total_seconds() >= self._absent_grace_s:
+        if (
+            self._last_seen is not None
+            and (now - self._last_seen).total_seconds() >= self._absent_grace_s
+        ):
             self._present = False
 
     def is_present(self) -> bool:

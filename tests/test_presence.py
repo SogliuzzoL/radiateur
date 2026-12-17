@@ -38,7 +38,7 @@ def test_presence_seen_and_absent_after_grace():
     scanner = FakeScanner({PHONE_MAC})
     detector = WifiMacPresenceDetector(scanner, PHONE_MAC, absent_grace_s=300)
     now = datetime(2026, 1, 15, 12, 0, 0)
-    assert detector.is_present()
+    assert not detector.is_present()
     detector.poll(now)
     assert detector.is_present()
     assert detector.snapshot()["last_seen"] == "2026-01-15T12:00:00"
@@ -54,12 +54,13 @@ def test_presence_seen_and_absent_after_grace():
     assert detector.is_present()
 
 
-def test_absent_after_grace_when_never_seen():
+def test_absent_by_default_when_never_seen():
     scanner = FakeScanner(set())
     detector = WifiMacPresenceDetector(scanner, PHONE_MAC, absent_grace_s=300)
     now = datetime(2026, 1, 15, 12, 0, 0)
+    assert not detector.is_present()
     detector.poll(now)
-    assert detector.is_present()
+    assert not detector.is_present()
     detector.poll(now + timedelta(seconds=300))
     assert not detector.is_present()
 
@@ -69,6 +70,7 @@ def test_scan_error_preserves_state_and_is_reported():
     detector = WifiMacPresenceDetector(scanner, PHONE_MAC, absent_grace_s=300)
     now = datetime(2026, 1, 15, 12, 0, 0)
     detector.poll(now)
+    assert detector.is_present()
     scanner.macs.clear()
     scanner.error = RuntimeError("arp-scan introuvable")
     detector.poll(now + timedelta(seconds=1000))

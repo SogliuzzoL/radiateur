@@ -278,6 +278,42 @@ def test_rf_supervision_off_confirms_when_temperature_falls(make_engine, clock, 
     assert supervision["temperature_delta_c"] == -1.0
 
 
+def test_rf_supervision_off_retries_after_previous_confirmation(make_engine, clock, config):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    engine.set_vacation(True)
+    commands_before = list(rf.commands)
+
+    sensor.reading = SensorReading(20.0, 50.0)
+    clock.advance(config.rf.confirmation_window_s + 1)
+    engine.tick(clock.now)
+    assert rf.commands == commands_before
+    assert engine.status()["rf_supervision"]["confirmed"] is True
+
+    sensor.reading = SensorReading(21.0, 50.0)
+    clock.advance(60)
+    engine.tick(clock.now)
+    assert rf.commands[-1] == "off"
+    assert rf.commands != commands_before
+    supervision = engine.status()["rf_supervision"]
+    assert supervision["confirmed"] is False
+    assert supervision["retry_count"] == 1
+
+
+def test_startup_without_phone_is_away_and_does_not_heat(make_engine, clock):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(17.5, 50.0), present=False)
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    status = engine.status()
+    assert status["mode"] == "away"
+    assert status["target_setpoint"] == 15.0
+    assert status["heater_on"] is False
+    assert rf.commands == ["off"]
+
+
 def test_measurement_history(make_engine, clock, storage):
     engine, sensor, rf, presence = make_engine()
     engine.tick(clock.now)
