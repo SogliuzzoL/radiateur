@@ -270,8 +270,6 @@ class ThermostatEngine:
             self._rf_baseline_temperature = self._temperature
             self._rf_command_sent_at = now
             return
-        if self._rf_confirmed:
-            return
         baseline = self._rf_baseline_temperature
         delta = round(self._temperature - baseline, 2)
         window_s = self.config.rf.confirmation_window_s
@@ -279,6 +277,8 @@ class ThermostatEngine:
         elapsed = (now - self._rf_command_sent_at).total_seconds()
 
         if self._rf_command == "on":
+            if self._rf_confirmed:
+                return
             if delta >= threshold:
                 self._rf_confirmed = True
                 self._record_event(
@@ -334,6 +334,7 @@ class ThermostatEngine:
             self._rf_last_retry_at = now
             self._rf_baseline_temperature = self._temperature
             self._rf_command_sent_at = now
+            self._rf_confirmed = False
             self._record_event(
                 now,
                 "rf_retry",
