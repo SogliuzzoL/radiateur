@@ -55,3 +55,14 @@ Après le test, la consigne a été remise à 19 °C, le radiateur est resté é
 - Consigne temporairement portée à 19,8 °C avec le PID en fenêtre glissante : commande ON envoyée, renvoi rapide 1/3 émis à +20 s, prise physiquement allumée (confirmé par l'utilisateur).
 - Consigne restaurée à 19,0 °C : commande OFF envoyée, prise physiquement éteinte (confirmé par l'utilisateur).
 - Les renvois rapides couvrent les impulsions PWM courtes qui se terminent avant la fenêtre de confirmation thermique de 15 min.
+
+## Vérification du 2026-12-19 (48 h de fonctionnement)
+
+- Service : actif, aucun redémarrage depuis le 18/12 00:26, aucune erreur récente (seule erreur : ancien timeout RF du 17/12 20:19 avant les correctifs), disque 55 %, base ~700 Ko (4 789 mesures, 1 284 événements).
+- Sécurités : aucun défaut capteur en fonctionnement, aucune surchauffe, aucun verrou de durée maximale ; 8 mesures nulles uniquement au tout premier démarrage avant la première lecture DHT11 valide.
+- Présence : détectée en continu en journée ; une micro-perte de 13 min pendant le sommeil (01:37–01:50) et des périodes absentes compatibles avec les sorties. Veille Wi-Fi du téléphone à garder en tête.
+- Horaires : passage automatique en sommeil à 00:30 et retour présent à 09:30 respectés les deux nuits ; consigne sommeil 17 °C jamais atteinte (aucune chauffe nocturne inutile).
+- Hystérésis : cycle complet validé le 19/12 de 09:30 à 11:29, 18,2 °C → 19,5 °C avec coupure à 19,5 °C, puis refroidissement lent (19,2 °C à 13:13). Le radiateur à huile + capteur au sol donne une inertie très forte (~0,65 °C/h en chauffe continue, refroidissement très lent).
+- RF : aucun échec définitif ; 117 renvois enregistrés sur la période, ON confirmé à +0,5 °C après plusieurs renvois, OFF confirmé. La liaison reste faible ; placer/mieux déployer l'antenne est recommandé, le logiciel compense par renvois rapides et rafraîchissement toutes les 5 min.
+- PID (actif jusqu'au 19/12 00:00 puis repassé en hystérésis) : la régulation restait sous la consigne (18,4–18,8 °C pour 19 °C visés) avec Kp 0,4 / Ki 0,003 / Kd 0, période 15 min et fenêtre glissante ; impulsions d'environ 3 min toutes les 15 min, soit ~20 % de duty insuffisant face aux pertes. Réglage à rendre plus réactif avant un usage prod en PID : par exemple Kp 0,8–1,0 et Ki 0,005–0,01/min, Kd 0, à valider sur cycle complet ; l'hystérésis reste le mode sûr actuel.
+- Courbe d'humidité : 81–93 % selon les heures, variation faible et non monotone avec la chauffe ; pas un signal fiable de confirmation RF ici.
