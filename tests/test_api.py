@@ -134,6 +134,7 @@ def test_control_endpoint_switches_to_pid(make_engine, clock):
             "controller": "pid",
             "pwm_mode": "sliding",
             "period_s": 3600,
+            "sliding_band_s": 25,
             "kp": 0.4,
             "ki": 0.02,
             "kd": 0.01,
@@ -147,8 +148,11 @@ def test_control_endpoint_switches_to_pid(make_engine, clock):
     assert controller["pid"]["ki"] == 0.02
     assert controller["pid"]["kd"] == 0.01
     assert controller["pid"]["period_s"] == 3600.0
+    assert controller["pid"]["sliding_band_s"] == 25.0
     assert client.post("/api/control", json={"controller": "bogus"}).status_code == 422
     assert client.post("/api/control", json={"period_s": 100}).status_code == 422
+    assert client.post("/api/control", json={"sliding_band_s": 4}).status_code == 422
+    assert client.post("/api/control", json={"sliding_band_s": 121}).status_code == 422
 
 
 def test_safety_reset_endpoint(make_engine, clock, config):

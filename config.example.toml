@@ -49,6 +49,8 @@ ki = 0.01
 kd = 0.0
 period_s = 900
 pwm_mode = "fixed"
+# Demi-largeur de la bande symetrique de la fenetre glissante, en secondes.
+sliding_band_s = 30
 
 [storage]
 database_path = "/var/lib/radiateur/radiateur.db"

@@ -56,6 +56,7 @@ class RuntimeSettings:
     pid_kd: float = 0.0
     pid_period_s: float = 900.0
     pwm_mode: PwmMode = PwmMode.FIXED
+    pid_sliding_band_s: float = 30.0
 
     @classmethod
     def from_config(cls, config: AppConfig) -> RuntimeSettings:
@@ -70,6 +71,7 @@ class RuntimeSettings:
             pid_kd=pid.kd,
             pid_period_s=pid.period_s,
             pwm_mode=pid.pwm_mode,
+            pid_sliding_band_s=pid.sliding_band_s,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -89,6 +91,7 @@ class RuntimeSettings:
             "pid_kd": self.pid_kd,
             "pid_period_s": self.pid_period_s,
             "pwm_mode": self.pwm_mode.value,
+            "pid_sliding_band_s": self.pid_sliding_band_s,
         }
 
     @classmethod
@@ -119,6 +122,9 @@ class RuntimeSettings:
             pid_kd=float(data.get("pid_kd", defaults.pid_kd)),
             pid_period_s=float(data.get("pid_period_s", defaults.pid_period_s)),
             pwm_mode=PwmMode(data.get("pwm_mode", defaults.pwm_mode.value)),
+            pid_sliding_band_s=float(
+                data.get("pid_sliding_band_s", defaults.pid_sliding_band_s)
+            ),
         )
 
 
@@ -182,7 +188,10 @@ class ThermostatEngine:
     # ------------------------------------------------------------------ settings
     def _make_pwm_scheduler(self) -> PwmScheduler | SlidingWindowPwmScheduler:
         if self._settings.pwm_mode is PwmMode.SLIDING:
-            return SlidingWindowPwmScheduler(period_s=self._settings.pid_period_s)
+            return SlidingWindowPwmScheduler(
+                period_s=self._settings.pid_period_s,
+                band_s=self._settings.pid_sliding_band_s,
+            )
         return PwmScheduler(period_s=self._settings.pid_period_s)
 
     def _load_settings(self) -> RuntimeSettings:
@@ -834,6 +843,7 @@ class ThermostatEngine:
                         "error_c": round(self._pid.last_error, 2),
                         "scheduled_duty": round(self._pwm.duty, 4),
                         "scheduled_on_s": round(self._pwm.scheduled_on_s, 1),
+                        "sliding_band_s": self._settings.pid_sliding_band_s,
                         "elapsed_in_period_s": round(self._pwm.elapsed_s(now), 1),
                     },
                 },
@@ -927,6 +937,7 @@ class ThermostatEngine:
         ki: float | None = None,
         kd: float | None = None,
         period_s: float | None = None,
+        sliding_band_s: float | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             now = self._clock()
@@ -966,6 +977,12 @@ class ThermostatEngine:
                     raise ValueError("period_s doit être entre 300 et 7200")
                 self._settings.pid_period_s = value
                 update["period_s"] = value
+            if sliding_band_s is not None:
+                value = float(sliding_band_s)
+                if not 5 <= value <= 120:
+                    raise ValueError("sliding_band_s doit être entre 5 et 120")
+                self._settings.pid_sliding_band_s = value
+                update["sliding_band_s"] = value
             if update:
                 self._pwm = self._make_pwm_scheduler()
                 self._reset_pid_state()

@@ -111,6 +111,7 @@ class PidConfig(BaseModel):
     kd: float = Field(default=0.0, ge=0, le=10)
     period_s: float = Field(default=900.0, ge=300, le=7200)
     pwm_mode: PwmMode = PwmMode.FIXED
+    sliding_band_s: float = Field(default=30.0, ge=5, le=120)
 
 
 class StorageConfig(BaseModel):
