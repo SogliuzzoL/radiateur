@@ -744,7 +744,7 @@ class ThermostatEngine:
     def now(self) -> datetime:
         return self._clock()
 
-    def history(self, hours: int) -> list[dict[str, Any]]:
+    def history(self, hours: float) -> list[dict[str, Any]]:
         with self._lock:
             since = self._clock() - timedelta(hours=hours)
             return self._storage.measurements_since(since)
