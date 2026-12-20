@@ -44,7 +44,7 @@ Le système régule la température d'une pièce à l'aide d'un radiateur élect
 \section{Identification du procédé thermique}
 
 \subsection{Protocole expérimental}
-Le capteur ayant été déplacé du sol à 5~cm au-dessus du sol, l'historique antérieur n'est pas représentatif et un essai propre a été conduit : après 2~min de stabilisation, la chauffe est forcée à 100~\% pendant 60~min, puis arrêtée pendant 60~min ; les réglages initiaux (PID, consignes, présence) sont restaurés automatiquement à la fin. La température mesurée évolue de 19,9~$^\circ$C à un maximum de 21,0~$^\circ$C (dépassement résiduel de 0,1~$^\circ$C après l'arrêt dû à l'inertie de l'huile), puis redescend à 20,4~$^\circ$C en fin d'essai (figure~\ref{fig:ident}).
+Le capteur ayant été déplacé du sol à 5~cm au-dessus du sol, l'historique antérieur n'est pas représentatif et un essai propre a été conduit : après 2~min de stabilisation, la chauffe est forcée à 100~\% pendant 60~min, puis arrêtée pendant 60~min. Les réglages initiaux (PID, consignes, présence) sont restaurés automatiquement à la fin. La température mesurée évolue de 19,9~$^\circ$C à un maximum de 21,0~$^\circ$C (dépassement résiduel de 0,1~$^\circ$C après l'arrêt dû à l'inertie de l'huile), puis redescend à 20,4~$^\circ$C en fin d'essai (figure~\ref{fig:ident}).
 
 \subsection{Structures candidates et estimation}
 On considère des modèles linéaires à retard pur :
@@ -70,14 +70,14 @@ où $\Delta T$ est l'écart à la température de base, $K$ le gain statique ($^
     Ordre & $\tau$ (min) & $\theta$ (min) & $K$ ($^\circ$C) & RMSE ($^\circ$C) & AIC & BIC \\
     \midrule
     1 & 68,0 & 12,0 & 1,974 & 0,0541 & --1427,1 & --1413,0 \\
-    2 & 63,2 ; 4,9 & 7,75 & 1,918 & 0,0529 & --1435,9 & --1418,4 \\
-    3 & 63,3 ; 3,7 ; 3,7 & 5,5 & 1,926 & 0,0528 & --1435,1 & --1414,1 \\
+    2 & 63,2 / 4,9 & 7,75 & 1,918 & 0,0529 & --1435,9 & --1418,4 \\
+    3 & 63,3 / 3,7 / 3,7 & 5,5 & 1,926 & 0,0528 & --1435,1 & --1414,1 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 \subsection{Sélection de l'ordre}
-Le modèle d'ordre 1 donne un RMSE de 0,0541~$^\circ$C, soit environ la moitié de la résolution du DHT11 (0,1~$^\circ$C) et du bruit de mesure. L'ordre 2 réduit le RMSE de seulement 1,2~\% (0,0529~$^\circ$C) en ajoutant une constante de temps rapide de 4,9~min et un paramètre de retard ; l'ordre 3 ne réduit plus rien (0,0528~$^\circ$C) et scinde les petits pôles en deux constantes égales de 3,7~min, ce qui traduit un sur-ajustement du bruit. Les erreurs de validation croisée (identification sur la chauffe, prédiction du refroidissement) sont comparables pour les trois ordres (RMSE froid 0,058 à 0,060~$^\circ$C). Le modèle d'ordre 1 avec retard est donc retenu pour la synthèse :
+Le modèle d'ordre 1 donne un RMSE de 0,0541~$^\circ$C, soit environ la moitié de la résolution du DHT11 (0,1~$^\circ$C) et du bruit de mesure. L'ordre 2 réduit le RMSE de seulement 1,2~\% (0,0529~$^\circ$C) en ajoutant une constante de temps rapide de 4,9~min et un paramètre de retard. L'ordre 3 ne réduit plus rien (0,0528~$^\circ$C) et scinde les petits pôles en deux constantes égales de 3,7~min, ce qui traduit un sur-ajustement du bruit. Les erreurs de validation croisée (identification sur la chauffe, prédiction du refroidissement) sont comparables pour les trois ordres (RMSE froid 0,058 à 0,060~$^\circ$C). Le modèle d'ordre 1 avec retard est donc retenu pour la synthèse :
 \begin{equation}
 K=1{,}974~\text{$^\circ$C},\qquad \tau=68{,}0~\text{min},\qquad \theta=12{,}0~\text{min},\qquad \tau/\theta=5{,}67.
 \label{eq:fopdt}
@@ -118,7 +118,7 @@ Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:cand
 \begin{figure}[H]
   \centering
   \includegraphics[width=0.84\linewidth]{figures/fig2_closed_loop.png}
-  \caption{Réponses simulées à un échelon de $+1~^\circ$C (pointillé) : (a) modèle ordre 1, (b) validation sur le modèle ordre 2. L'ancien réglage (0,8 ; 0,004) est très lent ; les synthèses IMC/SIMC atteignent la consigne en 1 à 2~h.}
+  \caption{Réponses simulées à un échelon de $+1~^\circ$C (pointillé) : (a) modèle ordre 1, (b) validation sur le modèle ordre 2. L'ancien réglage (0,8 / 0,004) est très lent. Les synthèses IMC/SIMC atteignent la consigne en 1 à 2~h.}
   \label{fig:closedloop}
 \end{figure}
 
@@ -159,7 +159,7 @@ Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:cand
     \toprule
     Réglage & Dépassement max. (\%) & $t_s$ max. (min) & Valeur finale \\
     \midrule
-    Actuel (0,8 ; 0,004) & 3,1 & 675,0 & 0,93--0,98 \\
+    Actuel (0,8 / 0,004) & 3,1 & 675,0 & 0,93--0,98 \\
     IMC PI, $\lambda=12$~min & 7,1 & 170,2 & 1,00--1,00 \\
     IMC PI, $\lambda=24$~min & 6,6 & 160,0 & 1,00--1,00 \\
     SIMC PI, $\tau_c=24$~min & 6,5 & 145,0 & 1,00--1,00 \\
@@ -169,11 +169,11 @@ Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:cand
 
 \section{Validation expérimentale et intégration}
 
-Le réglage SIMC calculé a été appliqué en direct sur la Raspberry Pi. Pour vérifier la chaîne de calcul sans attendre un cycle thermique complet, un échelon de consigne temporaire de $+0{,}2~^\circ$C (de 20,4 à 20,6~$^\circ$C) a été imposé le 20/12/2026 à 14:17:48. Le terme proportionnel calculé vaut $K_p\,e=0{,}957\times0{,}2=0{,}1914$, soit un duty initial de 19,14~\% et une durée ON cible de $172{,}3$~s sur la fenêtre glissante de 900~s. Le système a effectivement commandé l'allumage à 14:17:48 avec un duty calculé de 0,1914. La température mesurée n'ayant pas encore réagi (inertie du radiateur et du capteur), l'intégrale s'est accumulée jusqu'à 0,0169 et le duty est monté à 30,4~\% ($T_{\mathrm{ON}}$ cible 273,6~s), comportement conforme à l'action intégrale. À 14:22:20, la consigne a été restaurée à 19,5~$^\circ$C et la chauffe s'est arrêtée proprement (trame OFF et renvoi rapide à 14:22:40). L'état final est stable : température 20,3~$^\circ$C, consigne 19,5~$^\circ$C, radiateur OFF, correcteur PID actif avec $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, période 15~min, fenêtre glissante. Aucun incident de sécurité ni erreur RF n'a été relevé ; les renvois RF rapides (20~s, 3 essais) et le rafraîchissement périodique d'état (5~min) restent actifs pour compenser la faiblesse de la liaison radio.
+Le réglage SIMC calculé a été appliqué en direct sur la Raspberry Pi. Pour vérifier la chaîne de calcul sans attendre un cycle thermique complet, un échelon de consigne temporaire de $+0{,}2~^\circ$C (de 20,4 à 20,6~$^\circ$C) a été imposé le 20/12/2026 à 14:17:48. Le terme proportionnel calculé vaut $K_p\,e=0{,}957\times0{,}2=0{,}1914$, soit un duty initial de 19,14~\% et une durée ON cible de $172{,}3$~s sur la fenêtre glissante de 900~s. Le système a effectivement commandé l'allumage à 14:17:48 avec un duty calculé de 0,1914. La température mesurée n'ayant pas encore réagi (inertie du radiateur et du capteur), l'intégrale s'est accumulée jusqu'à 0,0169 et le duty est monté à 30,4~\% ($T_{\mathrm{ON}}$ cible 273,6~s), comportement conforme à l'action intégrale. À 14:22:20, la consigne a été restaurée à 19,5~$^\circ$C et la chauffe s'est arrêtée proprement (trame OFF et renvoi rapide à 14:22:40). L'état final est stable : température 20,3~$^\circ$C, consigne 19,5~$^\circ$C, radiateur OFF, correcteur PID actif avec $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, période 15~min, fenêtre glissante. Aucun incident de sécurité ni erreur RF n'a été relevé. Les renvois RF rapides (20~s, 3 essais) et le rafraîchissement périodique d'état (5~min) restent actifs pour compenser la faiblesse de la liaison radio.
 
 \section{Conclusion et recommandations}
 
-L'essai dédié montre qu'un modèle du premier ordre avec retard ($K=1{,}974~^\circ$C, $\tau=68{,}0$~min, $\theta=12{,}0$~min) décrit le système avec un RMSE de 0,054~$^\circ$C, inférieur à la résolution du DHT11 ; les ordres 2 et 3 n'apportent pas de gain significatif. La synthèse SIMC ($\tau_c=24$~min) fournit $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, divise par environ 5 le temps d'établissement simulé, supprime l'erreur résiduelle, conserve des marges confortables (PM $=71^\circ$, GM $=13{,}4$~dB) et reste robuste à $\pm 30~\%$. Le test embarqué confirme la chaîne PID--PWM--RF. Le terme dérivé est omis à cause du bruit du DHT11 ; une identification saisonnière reste recommandée.
+L'essai dédié montre qu'un modèle du premier ordre avec retard ($K=1{,}974~^\circ$C, $\tau=68{,}0$~min, $\theta=12{,}0$~min) décrit le système avec un RMSE de 0,054~$^\circ$C, inférieur à la résolution du DHT11. Les ordres 2 et 3 n'apportent pas de gain significatif. La synthèse SIMC ($\tau_c=24$~min) fournit $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, divise par environ 5 le temps d'établissement simulé, supprime l'erreur résiduelle, conserve des marges confortables (PM $=71^\circ$, GM $=13{,}4$~dB) et reste robuste à $\pm 30~\%$. Le test embarqué confirme la chaîne PID--PWM--RF. Le terme dérivé est omis à cause du bruit du DHT11. Une identification saisonnière reste recommandée.
 
 \begin{thebibliography}{9}
 \footnotesize
