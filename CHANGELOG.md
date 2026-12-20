@@ -4,7 +4,7 @@ Tous les changements notables de ce projet sont documentés dans ce fichier.
 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-20
 
 ### Added
 
