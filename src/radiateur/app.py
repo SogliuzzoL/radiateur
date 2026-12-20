@@ -56,6 +56,7 @@ class ControlUpdate(BaseModel):
     ki: float | None = Field(default=None, ge=0, le=10)
     kd: float | None = Field(default=None, ge=0, le=10)
     period_s: float | None = Field(default=None, ge=300, le=7200)
+    sliding_band_s: float | None = Field(default=None, ge=5, le=120)
 
 
 def build_engine(config: AppConfig) -> ThermostatEngine:
@@ -182,6 +183,7 @@ def create_app(
                 ki=payload.ki,
                 kd=payload.kd,
                 period_s=payload.period_s,
+                sliding_band_s=payload.sliding_band_s,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

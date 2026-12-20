@@ -1,6 +1,6 @@
 # ADR-0014 : Fenêtre PWM glissante en complément de la fenêtre fixe
 
-- **Statut** : Accepté
+- **Statut** : Remplacée par ADR-0015
 - **Date** : 2026-12-17
 - **Décideurs** : SogliuzzoL
 

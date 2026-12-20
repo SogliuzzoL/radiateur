@@ -169,6 +169,7 @@ function renderStatus(status) {
       periodSelect.value = periodValue;
     }
     $("ctrl-pwm-mode").value = controller.pwm_mode || "fixed";
+    $("pid-sliding-band").value = pid.sliding_band_s ?? 30;
     $("pid-kp").value = pid.kp ?? 0.3;
     $("pid-ki").value = pid.ki ?? 0.01;
     $("pid-kd").value = pid.kd ?? 0;
@@ -578,6 +579,7 @@ function bindEvents() {
           controller: $("ctrl-mode").value,
           pwm_mode: $("ctrl-pwm-mode").value,
           period_s: Number($("ctrl-period").value),
+          sliding_band_s: Number($("pid-sliding-band").value),
           kp: Number($("pid-kp").value),
           ki: Number($("pid-ki").value),
           kd: Number($("pid-kd").value),

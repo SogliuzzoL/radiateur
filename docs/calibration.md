@@ -55,3 +55,33 @@ Après le test, la consigne a été remise à 19 °C, le radiateur est resté é
 - Consigne temporairement portée à 19,8 °C avec le PID en fenêtre glissante : commande ON envoyée, renvoi rapide 1/3 émis à +20 s, prise physiquement allumée (confirmé par l'utilisateur).
 - Consigne restaurée à 19,0 °C : commande OFF envoyée, prise physiquement éteinte (confirmé par l'utilisateur).
 - Les renvois rapides couvrent les impulsions PWM courtes qui se terminent avant la fenêtre de confirmation thermique de 15 min.
+
+## Vérification du 2026-12-19 (48 h de fonctionnement)
+
+- Service : actif, aucun redémarrage depuis le 18/12 00:26, aucune erreur récente (seule erreur : ancien timeout RF du 17/12 20:19 avant les correctifs), disque 55 %, base ~700 Ko (4 789 mesures, 1 284 événements).
+- Sécurités : aucun défaut capteur en fonctionnement, aucune surchauffe, aucun verrou de durée maximale ; 8 mesures nulles uniquement au tout premier démarrage avant la première lecture DHT11 valide.
+- Présence : détectée en continu en journée ; une micro-perte de 13 min pendant le sommeil (01:37–01:50) et des périodes absentes compatibles avec les sorties. Veille Wi-Fi du téléphone à garder en tête.
+- Horaires : passage automatique en sommeil à 00:30 et retour présent à 09:30 respectés les deux nuits ; consigne sommeil 17 °C jamais atteinte (aucune chauffe nocturne inutile).
+- Hystérésis : cycle complet validé le 19/12 de 09:30 à 11:29, 18,2 °C → 19,5 °C avec coupure à 19,5 °C, puis refroidissement lent (19,2 °C à 13:13). Le radiateur à huile + capteur au sol donne une inertie très forte (~0,65 °C/h en chauffe continue, refroidissement très lent).
+- RF : aucun échec définitif ; 117 renvois enregistrés sur la période, ON confirmé à +0,5 °C après plusieurs renvois, OFF confirmé. La liaison reste faible ; placer/mieux déployer l'antenne est recommandé, le logiciel compense par renvois rapides et rafraîchissement toutes les 5 min.
+- PID (actif jusqu'au 19/12 00:00 puis repassé en hystérésis) : la régulation restait sous la consigne (18,4–18,8 °C pour 19 °C visés) avec Kp 0,4 / Ki 0,003 / Kd 0, période 15 min et fenêtre glissante ; impulsions d'environ 3 min toutes les 15 min, soit ~20 % de duty insuffisant face aux pertes. Réglage à rendre plus réactif avant un usage prod en PID : par exemple Kp 0,8–1,0 et Ki 0,005–0,01/min, Kd 0, à valider sur cycle complet ; l'hystérésis reste le mode sûr actuel.
+- Courbe d'humidité : 81–93 % selon les heures, variation faible et non monotone avec la chauffe ; pas un signal fiable de confirmation RF ici.
+
+## Vérification et décision du 2026-12-20
+
+- Données 48 h : 5 614 mesures, températures 18,0–20,0 °C (moyenne 18,77 °C), humidité 77–87 %, service actif sans erreur, un seul échantillon capteur non valide au démarrage.
+- Cycle hystérésis validé : 10:15:07 → 11:37:48, 18,8 → 20,0 °C pour une consigne de 19,5 °C, coupure au seuil haut ; refroidissement lent ensuite, aucune surchauffe.
+- Sommeil 00:30–09:30 et absence 15 °C respectés ; aucune chauffe nocturne inutile (température toujours au-dessus de 17/18,5 °C).
+- Présence : perte ponctuelle de 30 s pendant le sommeil, sinon cohérente avec les sorties/retours.
+- RF : 3 renvois rapides + renvois thermiques ont permis la confirmation ON et OFF ; un rafraîchissement d'état toutes les 5 min assure la resynchronisation (281 rafraîchissements silencieux en 24 h, aucun `rf_error`).
+- Décision PID : les anciens gains Kp 0,4 / Ki 0,003 sous-chauffaient. Nouveaux réglages retenus : **Kp 0,8 / Ki 0,004/min / Kd 0**, période 15 min, fenêtre glissante, PID activé.
+- Test réel du nouveau PID le 20/12 : échelon temporaire de consigne à 20,2 °C → duty 0,24, impulsion ON mesurée 220 s pour 216 s prévus, coupure propre, puis retour à la consigne 19,5 °C avec radiateur maintenu OFF. Conforme, aucun incident.
+- Réglages locaux figés : présent 19,5 °C, absent 15 °C, sommeil 18,5 °C (00:30–09:30), PID Kp 0,8/Ki 0,004/Kd 0, période 15 min, fenêtre glissante.
+
+## Identification formelle et synthèse PID (2026-12-20)
+
+Un essai dédié après déplacement du capteur (1 h ON à 100 %, 1 h OFF) a permis d'ajuster des modèles d'ordre 1, 2 et 3 avec retard. Le FOPDT retenu donne K = 1,974 °C, τ = 68,0 min, θ = 12,0 min, avec un RMSE de 0,054 °C (sous la résolution du DHT11) ; les ordres 2 et 3 n'apportent pas d'amélioration significative. La synthèse SIMC (τc = 24 min) fournit les gains calculés **Kp = 0,957, Ki = 0,0141 min⁻¹, Kd = 0**, période 15 min, fenêtre glissante. En simulation, ce réglage porte le temps d'établissement de 506 min (ancien réglage empirique) à 104 min, avec un dépassement de 3,2 %, une marge de phase de 70,9° et une marge de gain de 13,4 dB. Le test embarqué du 20/12 à 14:17:48 a confirmé le duty calculé (0,1914 pour une erreur de 0,2 °C) et la chaîne PID–PWM–RF ; les gains sont actifs sur la Pi. Rapport détaillé : `docs/report/rapport_pid.pdf`.
+
+## Étude des fenêtres PWM et du duty cycle PID (2026-12-20)
+
+Étude comparative des fenêtres fixe, glissante, symétrique, exponentielle, de la modulation delta-sigma et des régulations tout-ou-rien, avec recherche bibliographique, calculs de marge et d'ondulation, simulations sur les modèles identifiés et analyse des essais embarqués. Conclusion : conserver le PID à duty cycle avec une période de 15 min et remplacer l'ordonnanceur glissant asymétrique actuel par une fenêtre glissante à seuils symétriques ±30 s, avec impulsion minimale de 60 s. Cette variante supprime le biais de sous-livraison et le plafond à 93,9 % tout en réduisant l'IAE et améliorant la robustesse. La modification n'est pas encore déployée. Rapport détaillé : `docs/report/rapport_pwm.pdf`.
