@@ -149,6 +149,11 @@ class PwmScheduler:
 class SlidingWindowPwmScheduler:
     """Fenêtre glissante : le radiateur est allumé par blocs pour respecter
     la fraction u(t) sur les `period_s` dernières secondes, sans frontière fixe.
+
+    L'écart entre le temps ON cible et le temps ON cumulé est encadré par
+    une bande symétrique +/- band_s. Une demande proche de 100 % est traitée
+    comme un ON continu lorsque le temps OFF cible serait inférieur au
+    minimum d'extinction.
     """
 
     def __init__(
@@ -156,10 +161,18 @@ class SlidingWindowPwmScheduler:
         period_s: float,
         min_pulse_s: float = 60.0,
         min_off_s: float = 60.0,
+        band_s: float = 30.0,
     ) -> None:
-        self._period_s = float(period_s)
+        period_s = float(period_s)
+        band_s = float(band_s)
+        if band_s <= 0:
+            raise ValueError("band_s doit être strictement positif")
+        if band_s >= period_s:
+            raise ValueError("band_s doit être inférieur à period_s")
+        self._period_s = period_s
         self._min_pulse_s = float(min_pulse_s)
         self._min_off_s = float(min_off_s)
+        self._band_s = band_s
         self._intervals: deque[tuple[datetime, datetime]] = deque()
         self._on_start: datetime | None = None
         self._heater_on = False
@@ -171,12 +184,19 @@ class SlidingWindowPwmScheduler:
         return self._period_s
 
     @property
+    def band_s(self) -> float:
+        return self._band_s
+
+    @property
     def duty(self) -> float:
         return self._last_duty
 
     @property
     def scheduled_on_s(self) -> float:
-        return self._last_duty * self._period_s
+        target = self._last_duty * self._period_s
+        if self._period_s - target < self._min_off_s:
+            return self._period_s
+        return target
 
     @property
     def heater_on(self) -> bool:
@@ -185,10 +205,16 @@ class SlidingWindowPwmScheduler:
     def elapsed_s(self, now: datetime) -> float:
         return self._on_time_s(now)
 
-    def configure(self, period_s: float) -> None:
+    def configure(self, period_s: float, band_s: float | None = None) -> None:
         period_s = float(period_s)
-        if period_s != self._period_s:
+        new_band = self._band_s if band_s is None else float(band_s)
+        if new_band <= 0:
+            raise ValueError("band_s doit être strictement positif")
+        if new_band >= period_s:
+            raise ValueError("band_s doit être inférieur à period_s")
+        if period_s != self._period_s or new_band != self._band_s:
             self._period_s = period_s
+            self._band_s = new_band
             self.reset()
 
     def reset(self) -> None:
@@ -222,19 +248,16 @@ class SlidingWindowPwmScheduler:
         self._last_duty = duty
         self._prune(now)
         target_on_s = duty * self._period_s
-        on_time_s = self._on_time_s(now)
+        if self._period_s - target_on_s < self._min_off_s:
+            target_on_s = self._period_s
+        deficit_s = target_on_s - self._on_time_s(now)
 
         if not self._heater_on:
             min_off_elapsed = (
                 self._last_switch_at is None
                 or (now - self._last_switch_at).total_seconds() >= self._min_off_s
             )
-            if (
-                duty > 0
-                and target_on_s >= self._min_pulse_s
-                and target_on_s - on_time_s >= self._min_pulse_s
-                and min_off_elapsed
-            ):
+            if duty > 0 and min_off_elapsed and deficit_s >= self._band_s:
                 self._heater_on = True
                 self._on_start = now
                 self._last_switch_at = now
@@ -244,7 +267,7 @@ class SlidingWindowPwmScheduler:
             self._on_start is not None
             and (now - self._on_start).total_seconds() >= self._min_pulse_s
         )
-        if min_on_elapsed and (duty <= 0 or on_time_s >= target_on_s):
+        if min_on_elapsed and (duty <= 0 or deficit_s <= -self._band_s):
             self._intervals.append((self._on_start or now, now))
             self._heater_on = False
             self._on_start = None

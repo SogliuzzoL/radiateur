@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 
 from radiateur.config import SleepSlot
@@ -427,6 +428,7 @@ def test_api_control_settings_persist(make_engine, clock, config, storage):
         ki=0.03,
         kd=0.02,
         period_s=3600,
+        sliding_band_s=25,
     )
     new_engine, _, _, _ = make_engine(reading=SensorReading(20.0, 50.0))
     status = new_engine.status()
@@ -436,7 +438,29 @@ def test_api_control_settings_persist(make_engine, clock, config, storage):
     assert status["controller"]["pid"]["ki"] == 0.03
     assert status["controller"]["pid"]["kd"] == 0.02
     assert status["controller"]["pid"]["period_s"] == 3600.0
+    assert status["controller"]["pid"]["sliding_band_s"] == 25.0
     assert storage.get_kv("runtime_settings_v1") is not None
+
+
+def test_legacy_persisted_settings_default_sliding_band(make_engine, storage):
+    storage.set_kv(
+        "runtime_settings_v1",
+        json.dumps(
+            {
+                "controller": "pid",
+                "pwm_mode": "sliding",
+                "pid_kp": 0.957,
+                "pid_ki": 0.0141,
+                "pid_kd": 0.0,
+                "pid_period_s": 900.0,
+            }
+        ),
+    )
+    engine, _, _, _ = make_engine(reading=SensorReading(20.0, 50.0))
+    status = engine.status()
+    assert status["controller"]["mode"] == "pid"
+    assert status["controller"]["pwm_mode"] == "sliding"
+    assert status["controller"]["pid"]["sliding_band_s"] == 30.0
 
 
 def test_startup_without_phone_is_away_and_does_not_heat(make_engine, clock):

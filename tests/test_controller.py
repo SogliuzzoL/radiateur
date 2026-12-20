@@ -83,27 +83,65 @@ def test_pwm_scheduler_splits_cycle_and_resets_each_period():
 
 
 def test_sliding_pwm_starts_on_and_tracks_duty():
-    pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60)
+    pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60, band_s=30)
+    assert pwm.band_s == 30.0
     t0 = datetime(2026, 1, 15, 12, 0, 0)
     assert pwm.update(t0, 0.2) is True
     assert pwm.update(t0 + timedelta(seconds=179), 0.2) is True
-    assert pwm.update(t0 + timedelta(seconds=180), 0.2) is False
+    assert pwm.update(t0 + timedelta(seconds=209), 0.2) is True
+    assert pwm.update(t0 + timedelta(seconds=210), 0.2) is False
+    assert pwm.update(t0 + timedelta(seconds=269), 0.2) is False
     assert pwm.update(t0 + timedelta(seconds=959), 0.2) is False
     assert pwm.update(t0 + timedelta(seconds=960), 0.2) is True
-    assert pwm.update(t0 + timedelta(seconds=1140), 0.2) is False
 
 
 def test_sliding_pwm_average_matches_duty_over_long_run():
-    pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60)
+    pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60, band_s=30)
     t0 = datetime(2026, 1, 15, 12, 0, 0)
-    on_seconds = 0
-    total = 0
-    for second in range(0, 3 * 3600 + 1):
-        now = t0 + timedelta(seconds=second)
-        if pwm.update(now, 0.2):
-            on_seconds += 1
-        total += 1
-    assert on_seconds / total == pytest.approx(0.2, abs=0.03)
+    states = [
+        pwm.update(t0 + timedelta(seconds=second), 0.2)
+        for second in range(0, 4 * 3600)
+    ]
+    steady = states[2 * 3600 :]
+    assert sum(steady) / len(steady) == pytest.approx(0.2, abs=0.02)
+
+
+def test_sliding_pwm_saturation_keeps_heater_continuously_on():
+    t0 = datetime(2026, 1, 15, 12, 0, 0)
+    for duty in (0.95, 1.0):
+        pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60)
+        assert pwm.scheduled_on_s == 0.0
+        states = [
+            pwm.update(t0 + timedelta(seconds=second), duty)
+            for second in range(0, 2 * 900 + 1)
+        ]
+        assert all(states)
+        assert pwm.scheduled_on_s == 900.0
+
+
+def test_sliding_pwm_tracks_duty_across_range():
+    t0 = datetime(2026, 1, 15, 12, 0, 0)
+    for duty in (0.1, 0.2, 0.5, 0.8, 0.9):
+        pwm = SlidingWindowPwmScheduler(period_s=900, min_pulse_s=60, min_off_s=60, band_s=30)
+        states = [
+            pwm.update(t0 + timedelta(seconds=second), duty)
+            for second in range(0, 4 * 3600)
+        ]
+        measured = sum(states[2 * 3600 :]) / len(states[2 * 3600 :])
+        assert measured == pytest.approx(duty, abs=0.035)
+
+
+def test_sliding_pwm_band_validation_and_configure():
+    with pytest.raises(ValueError, match="strictement positif"):
+        SlidingWindowPwmScheduler(period_s=900, band_s=0)
+    with pytest.raises(ValueError, match="inférieur"):
+        SlidingWindowPwmScheduler(period_s=300, band_s=300)
+    pwm = SlidingWindowPwmScheduler(period_s=900, band_s=30)
+    t0 = datetime(2026, 1, 15, 12, 0, 0)
+    assert pwm.update(t0, 0.5) is True
+    pwm.configure(period_s=900, band_s=20)
+    assert pwm.band_s == 20.0
+    assert pwm.heater_on is False
 
 
 def test_sliding_pwm_stops_quickly_when_duty_becomes_zero():

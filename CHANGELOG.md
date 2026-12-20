@@ -9,6 +9,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 ### Added
 
 - Rapport comparant les stratégies de modulation PWM (fenêtres fixe, glissante, symétrique, exponentielle et delta-sigma), avec calculs, simulations, essais et recommandation d'une fenêtre glissante symétrique à ±30 s.
+- Paramètre `sliding_band_s` réglable dans la configuration, l'API et l'UI pour la fenêtre glissante.
+
+### Fixed
+
+- Fenêtre PWM glissante à seuils symétriques ±30 s : suppression du biais de sous-livraison de 4 à 6 % et du plafond de puissance à 93,9 %, avec maintien du chauffage continu à forte demande.
 
 ## [0.5.3] - 2026-12-18
 

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from radiateur.config import (
     AppConfig,
+    PidConfig,
     PresenceConfig,
     RfConfig,
     SleepSlot,
@@ -49,6 +50,16 @@ def test_thermostat_default_setpoints():
     assert thermostat.present_setpoint_c == 21.0
     assert thermostat.absent_setpoint_c == 15.0
     assert thermostat.sleep_setpoint_c == 18.0
+
+
+def test_pid_sliding_band_default_and_bounds():
+    pid = PidConfig()
+    assert pid.sliding_band_s == 30.0
+    assert PidConfig(sliding_band_s=15).sliding_band_s == 15.0
+    with pytest.raises(ValidationError):
+        PidConfig(sliding_band_s=4)
+    with pytest.raises(ValidationError):
+        PidConfig(sliding_band_s=121)
 
 
 def test_load_config_from_toml(tmp_path: Path):

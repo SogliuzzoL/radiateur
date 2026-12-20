@@ -109,6 +109,9 @@
               <option value="sliding">Glissante</option>
             </select>
           </label>
+          <label>Bande glissante (s)
+            <input id="pid-sliding-band" type="number" step="5" min="5" max="120">
+          </label>
           <label>Kp
             <input id="pid-kp" type="number" step="0.01" min="0" max="10">
           </label>
@@ -138,7 +141,8 @@
           <p>Le PID calcule <strong>u(t)</strong> entre 0 et 1 à partir de l'écart entre la
             consigne et la température. Sur chaque période PWM, le radiateur est allumé pendant
             <strong>u × période</strong>, puis éteint le reste du temps : u est donc un taux
-            d'activité moyen.</p>
+            d'activité moyen. En fenêtre glissante, la bande symétrique encadre l'écart entre
+            le temps ON cumulé et la cible u × période.</p>
           <p><strong>Kp</strong> réagit à l'écart actuel, <strong>Ki</strong> cumule les petits
             écarts persistants et <strong>Kd</strong> amortit les variations rapides. Pour un
             radiateur à huile, une période de 1 h lisse davantage les cycles.</p>
