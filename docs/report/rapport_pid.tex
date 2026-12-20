@@ -4,7 +4,7 @@
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
-\usepackage[margin=1.65cm]{geometry}
+\usepackage[margin=1.25cm]{geometry}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{amsmath,amssymb}
@@ -19,7 +19,7 @@
 \renewcommand{\tablename}{Tableau}
 \renewcommand{\refname}{Références}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.26em}
+\setlength{\parskip}{0.08em}
 \renewcommand{\arraystretch}{1.0}
 
 \title{\vspace{-1.2cm}\textbf{Identification, synthèse et validation d'une régulation PID\\pour un radiateur électrique à huile}}
@@ -56,7 +56,7 @@ où $\Delta T$ est l'écart à la température de base, $K$ le gain statique ($^
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.74\linewidth]{figures/fig1_identification.png}
+  \includegraphics[width=0.52\linewidth]{figures/fig1_identification.png}
   \caption{Essai d'identification du 20/12/2026 : température mesurée (points noirs), modèle d'ordre 1 avec retard (bleu) et modèle d'ordre 2 (rouge pointillé). La zone orange correspond à la chauffe forcée à 100~\% pendant 60~min.}
   \label{fig:ident}
 \end{figure}
@@ -117,7 +117,7 @@ Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:cand
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.84\linewidth]{figures/fig2_closed_loop.png}
+  \includegraphics[width=0.54\linewidth]{figures/fig2_closed_loop.png}
   \caption{Réponses simulées à un échelon de $+1~^\circ$C (pointillé) : (a) modèle ordre 1, (b) validation sur le modèle ordre 2. L'ancien réglage (0,8 / 0,004) est très lent. Les synthèses IMC/SIMC atteignent la consigne en 1 à 2~h.}
   \label{fig:closedloop}
 \end{figure}
@@ -146,7 +146,7 @@ Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:cand
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.58\linewidth]{figures/fig3_bode.png}
+  \includegraphics[width=0.39\linewidth]{figures/fig3_bode.png}
   \caption{Diagramme de Bode en boucle ouverte sur le modèle FOPDT identifié pour le réglage SIMC retenu (vert) et l'ancien réglage (gris pointillé). La marge de phase est d'environ 71$^\circ$ et la marge de gain de 13,4~dB.}
   \label{fig:bode}
 \end{figure}
@@ -166,6 +166,46 @@ Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:cand
     \bottomrule
   \end{tabular}
 \end{table}
+
+\section{Rapidité et erreur en boucle fermée}
+
+\subsection{Indicateurs de rapidité}
+La rapidité se mesure sur la réponse à un échelon par le temps de montée 10--90~\% $t_r$, le temps d'établissement $t_s$ à $\pm2~\%$ ou $\pm5~\%$ de la valeur finale, le temps de pic $t_p$, le dépassement $M_p$ et l'erreur absolue intégrée $\mathrm{IAE}=\int|e(t)|\,dt$. Pour un premier ordre de constante de temps $\tau_{cl}$, on a exactement
+\begin{equation}
+t_r=\tau_{cl}\ln 9\approx 2{,}20\,\tau_{cl},\qquad
+t_s(\pm5~\%)=\tau_{cl}\ln 20\approx 3{,}00\,\tau_{cl},\qquad
+t_s(\pm2~\%)=\tau_{cl}\ln 50\approx 3{,}91\,\tau_{cl}.
+\label{eq:rap1}
+\end{equation}
+Pour un deuxième ordre de pulsation propre $\omega_n$, d'amortissement $\zeta$ et de pulsation amortie $\omega_d=\omega_n\sqrt{1-\zeta^2}$, les relations classiques sont
+\begin{equation}
+t_p=\frac{\pi}{\omega_d},\qquad
+M_p=\exp\!\left(\frac{-\pi\zeta}{\sqrt{1-\zeta^2}}\right),\qquad
+t_s(\pm2~\%)\approx\frac{4}{\zeta\omega_n}.
+\label{eq:rap2}
+\end{equation}
+Dans le domaine fréquentiel, la bande passante en boucle fermée $\omega_B$ est la pulsation où le module de la fonction de transfert fermée chute à $-3$~dB. Une bande plus large donne une réponse plus rapide, avec $t_r\approx 2{,}2/\omega_B$ pour un premier ordre.
+
+Sur le modèle d'ordre~1 avec le réglage SIMC retenu, la simulation donne $t_r=73{,}8$~min, $t_s=103{,}5$~min pour une bande de $\pm0{,}1~^\circ$C adaptée à la résolution du DHT11, un dépassement de $3{,}2~\%$ et un IAE de $54{,}8~^\circ\text{C}\cdot\text{min}$. Le modèle d'ordre~2 de validation donne $t_r=71{,}2$~min, $t_s=85{,}8$~min, un dépassement de $1{,}0~\%$ et un IAE de $47{,}2~^\circ\text{C}\cdot\text{min}$. L'ancien réglage empirique conduisait à $t_r=284{,}5$~min et $t_s=506{,}2$~min. Le critère d'établissement utilise $\pm0{,}1~^\circ$C et non le $\pm2~\%$ normalisé, car le DHT11 ne résout pas mieux que $0{,}1~^\circ$C.
+
+\subsection{Erreur statique par le théorème de la valeur finale}
+Pour une erreur $e(t)$ de transformée $E(s)$, le théorème de la valeur finale donne, pour une boucle fermée stable,
+\begin{equation}
+e_\infty=\lim_{t\to\infty} e(t)=\lim_{s\to0}s\,E(s),\qquad \frac{E(s)}{R(s)}=\frac{1}{1+L(s)}.
+\label{eq:fvt}
+\end{equation}
+Les constantes d'erreur statique associées sont $K_{\mathrm{pos}}=\lim_{s\to0}L(s)$, $K_v=\lim_{s\to0}sL(s)$ et $K_a=\lim_{s\to0}s^2L(s)$. Le correcteur comportant un intégrateur, la boucle est de type~1 et $G(0)=K$. On obtient donc $K_{\mathrm{pos}}\to\infty$, $K_v=K_iK$ et $K_a=0$ :
+\begin{equation}
+\begin{array}{lccc}
+\text{Entrée} & R(s) & \text{Erreur statique} & \text{Valeur pour le réglage SIMC}\\
+\hline
+\text{Échelon }r_0H(t) & r_0/s & r_0/(1+K_{\mathrm{pos}})=0 & 0\\
+\text{Rampe }vt & v/s^2 & v/K_v=v/(K_iK) & v/0{,}0278~\text{min}^{-1}\\
+\text{Parabole }at^2/2 & a/s^3 & a/K_a & \infty
+\end{array}
+\label{eq:errors}
+\end{equation}
+Ainsi, avec $K_v=0{,}0141\times1{,}974=0{,}0278~\text{min}^{-1}$, une rampe de consigne de $0{,}01~^\circ$C/min produirait une erreur de traînage de $0{,}36~^\circ$C, contre $1{,}27~^\circ$C avec l'ancien réglage ($K_i=0{,}004$). Un échelon de consigne ou une perturbation thermique constante est annulé en régime permanent par l'intégrateur. Ces résultats supposent le système linéaire stable et hors saturation. En pratique, la saturation du duty entre 0 et 1, l'anti-emballement et la précision du DHT11 limitent la précision réelle.
 
 \section{Validation expérimentale et intégration}
 
