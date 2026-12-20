@@ -66,3 +66,14 @@ Après le test, la consigne a été remise à 19 °C, le radiateur est resté é
 - RF : aucun échec définitif ; 117 renvois enregistrés sur la période, ON confirmé à +0,5 °C après plusieurs renvois, OFF confirmé. La liaison reste faible ; placer/mieux déployer l'antenne est recommandé, le logiciel compense par renvois rapides et rafraîchissement toutes les 5 min.
 - PID (actif jusqu'au 19/12 00:00 puis repassé en hystérésis) : la régulation restait sous la consigne (18,4–18,8 °C pour 19 °C visés) avec Kp 0,4 / Ki 0,003 / Kd 0, période 15 min et fenêtre glissante ; impulsions d'environ 3 min toutes les 15 min, soit ~20 % de duty insuffisant face aux pertes. Réglage à rendre plus réactif avant un usage prod en PID : par exemple Kp 0,8–1,0 et Ki 0,005–0,01/min, Kd 0, à valider sur cycle complet ; l'hystérésis reste le mode sûr actuel.
 - Courbe d'humidité : 81–93 % selon les heures, variation faible et non monotone avec la chauffe ; pas un signal fiable de confirmation RF ici.
+
+## Vérification et décision du 2026-12-20
+
+- Données 48 h : 5 614 mesures, températures 18,0–20,0 °C (moyenne 18,77 °C), humidité 77–87 %, service actif sans erreur, un seul échantillon capteur non valide au démarrage.
+- Cycle hystérésis validé : 10:15:07 → 11:37:48, 18,8 → 20,0 °C pour une consigne de 19,5 °C, coupure au seuil haut ; refroidissement lent ensuite, aucune surchauffe.
+- Sommeil 00:30–09:30 et absence 15 °C respectés ; aucune chauffe nocturne inutile (température toujours au-dessus de 17/18,5 °C).
+- Présence : perte ponctuelle de 30 s pendant le sommeil, sinon cohérente avec les sorties/retours.
+- RF : 3 renvois rapides + renvois thermiques ont permis la confirmation ON et OFF ; un rafraîchissement d'état toutes les 5 min assure la resynchronisation (281 rafraîchissements silencieux en 24 h, aucun `rf_error`).
+- Décision PID : les anciens gains Kp 0,4 / Ki 0,003 sous-chauffaient. Nouveaux réglages retenus : **Kp 0,8 / Ki 0,004/min / Kd 0**, période 15 min, fenêtre glissante, PID activé.
+- Test réel du nouveau PID le 20/12 : échelon temporaire de consigne à 20,2 °C → duty 0,24, impulsion ON mesurée 220 s pour 216 s prévus, coupure propre, puis retour à la consigne 19,5 °C avec radiateur maintenu OFF. Conforme, aucun incident.
+- Réglages locaux figés : présent 19,5 °C, absent 15 °C, sommeil 18,5 °C (00:30–09:30), PID Kp 0,8/Ki 0,004/Kd 0, période 15 min, fenêtre glissante.
