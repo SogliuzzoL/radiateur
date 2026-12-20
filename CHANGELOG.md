@@ -6,6 +6,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+### Added
+
+- Rapport comparant les stratégies de modulation PWM (fenêtres fixe, glissante, symétrique, exponentielle et delta-sigma), avec calculs, simulations, essais et recommandation d'une fenêtre glissante symétrique à ±30 s.
+
 ## [0.5.3] - 2026-12-18
 
 ### Fixed
