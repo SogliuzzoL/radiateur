@@ -190,7 +190,7 @@ def create_app(
 
     @app.get("/api/history")
     def get_history(
-        hours: int = Query(default=24, ge=1, le=MAX_HISTORY_HOURS),
+        hours: float = Query(default=24, ge=0.5, le=MAX_HISTORY_HOURS),
     ) -> dict[str, Any]:
         return {"hours": hours, "measurements": engine.history(hours)}
 
