@@ -4,7 +4,7 @@
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
-\usepackage[margin=1.25cm]{geometry}
+\usepackage[top=1.1cm,bottom=1.1cm,left=1.25cm,right=1.25cm]{geometry}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{amsmath,amssymb}
@@ -12,19 +12,24 @@
 \usepackage{caption}
 \usepackage{xcolor}
 \usepackage{array}
-\usepackage{hyperref}
+\usepackage[hidelinks]{hyperref}
 
 \captionsetup{font=small,labelfont=bf,skip=3pt}
 \renewcommand{\figurename}{Figure}
 \renewcommand{\tablename}{Tableau}
 \renewcommand{\refname}{Références}
+\renewcommand{\abstractname}{Résumé}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.08em}
+\setlength{\parskip}{0.04em}
 \renewcommand{\arraystretch}{1.0}
+\setlength{\abovedisplayskip}{5pt plus 1pt minus 1pt}
+\setlength{\belowdisplayskip}{5pt plus 1pt minus 1pt}
+\setlength{\abovedisplayshortskip}{2pt plus 1pt}
+\setlength{\belowdisplayshortskip}{3pt plus 1pt}
 
 \title{\vspace{-1.2cm}\textbf{Identification, synthèse et validation d'une régulation PID\\pour un radiateur électrique à huile}}
 
-\author{Projet Radiateur --- SogliuzzoL}
+\author{Projet Radiateur (SogliuzzoL)}
 \date{20 décembre 2026}
 
 \begin{document}
@@ -34,20 +39,20 @@
 \begin{abstract}
 \small
 \noindent
-Ce rapport présente la calibration scientifique du PID d'un thermostat sur Raspberry Pi pilotant un radiateur à huile par prise radio 433~MHz tout-ou-rien. Un essai dédié (1~h de chauffe à 100~\%, puis 1~h d'arrêt) est réalisé après déplacement du capteur DHT11 à 5~cm du sol. Les modèles d'ordre 1, 2 et 3 avec retard sont ajustés par moindres carrés non linéaires : le FOPDT atteint un RMSE de 0,054~$^\circ$C, sous la résolution du capteur, et les ordres supérieurs n'apportent rien de significatif. Les gains sont calculés par synthèse IMC/SIMC puis évalués en simulation (dépassement, établissement, IAE, marges et robustesse à $\pm 30~\%$). Le réglage SIMC retenu ($K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$) réduit le temps d'établissement de 506 à 104~min avec une marge de phase de 71$^\circ$ et une marge de gain de 13,4~dB. Un test embarqué court confirme la concordance calcul--PWM.
+Ce rapport présente la calibration scientifique du PID d'un thermostat sur Raspberry Pi pilotant un radiateur à huile par prise radio 433~MHz tout-ou-rien. Un essai dédié (1~h de chauffe à 100~\%, puis 1~h d'arrêt) est réalisé après déplacement du capteur DHT11 à 5~cm du sol. Les modèles d'ordre 1, 2 et 3 avec retard sont ajustés par moindres carrés non linéaires~: le FOPDT atteint un RMSE de 0,054~$^\circ$C, sous la résolution du capteur, et les ordres supérieurs n'apportent pas d'amélioration significative. Les gains sont calculés par synthèse IMC/SIMC puis évalués en simulation (dépassement, établissement, IAE, marges et robustesse à $\pm 30~\%$). Le réglage SIMC retenu ($K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$) réduit le temps d'établissement de 506 à 104~min, supprime l'erreur statique de l'échelon et conserve une marge de phase de 71$^\circ$ et une marge de gain de 13,4~dB. Un test embarqué court confirme la concordance entre le calcul et la PWM.
 \end{abstract}
 
 \section{Contexte et objectif}
 
-Le système régule la température d'une pièce à l'aide d'un radiateur électrique à huile dont la puissance est commutée par une prise radiofréquence (RF) tout-ou-rien : la commande est une fraction de temps de chauffe $u(t)\in[0,1]$ convertie en créneaux ON/OFF par une modulation de largeur d'impulsion lente (fenêtre glissante de 15~min, impulsions minimales de 60~s). Le capteur DHT11 fournit une mesure lissée toutes les 10--15~s et l'historique est enregistré toutes les 30~s. La dynamique est dominée par l'inertie thermique de l'huile, la pièce et le capteur : un réglage empirique antérieur ($K_p=0{,}8$, $K_i=0{,}004~\text{min}^{-1}$) sous-chauffait (la température restait 0,2 à 0,6~$^\circ$C sous la consigne). L'objectif est de remplacer ce réglage deviné par une démarche reproductible : identification du procédé, calcul analytique des gains, vérification des performances et de la robustesse, puis validation expérimentale.
+Le système régule la température d'une pièce à l'aide d'un radiateur électrique à huile dont la puissance est commutée par une prise radiofréquence (RF) tout-ou-rien~: la commande est une fraction de temps de chauffe $u(t)\in[0,1]$ convertie en créneaux ON/OFF par une modulation de largeur d'impulsion lente (fenêtre glissante de 15~min, impulsions minimales de 60~s). Le capteur DHT11 fournit une mesure lissée toutes les 10--15~s et l'historique est enregistré toutes les 30~s. La dynamique est dominée par l'inertie thermique de l'huile, la pièce et le capteur~: un réglage empirique antérieur ($K_p=0{,}8$, $K_i=0{,}004~\text{min}^{-1}$) sous-chauffait (la température restait 0,2 à 0,6~$^\circ$C sous la consigne). L'objectif est de remplacer ce réglage deviné par une démarche reproductible~: identification du procédé, calcul analytique des gains, vérification des performances et de la robustesse, puis validation expérimentale.
 
 \section{Identification du procédé thermique}
 
 \subsection{Protocole expérimental}
-Le capteur ayant été déplacé du sol à 5~cm au-dessus du sol, l'historique antérieur n'est pas représentatif et un essai propre a été conduit : après 2~min de stabilisation, la chauffe est forcée à 100~\% pendant 60~min, puis arrêtée pendant 60~min. Les réglages initiaux (PID, consignes, présence) sont restaurés automatiquement à la fin. La température mesurée évolue de 19,9~$^\circ$C à un maximum de 21,0~$^\circ$C (dépassement résiduel de 0,1~$^\circ$C après l'arrêt dû à l'inertie de l'huile), puis redescend à 20,4~$^\circ$C en fin d'essai (figure~\ref{fig:ident}).
+Le capteur ayant été déplacé du sol à 5~cm au-dessus du sol, l'historique antérieur n'est pas représentatif et un essai propre a été conduit~: après environ 3~min de stabilisation, la chauffe est forcée à 100~\% pendant 60~min, puis arrêtée pendant 60~min. Les réglages initiaux (PID, consignes, présence) sont restaurés automatiquement à la fin. La température mesurée évolue de 19,9~$^\circ$C à un maximum de 21,0~$^\circ$C (dépassement résiduel de 0,1~$^\circ$C après l'arrêt dû à l'inertie de l'huile), puis redescend à 20,4~$^\circ$C en fin d'essai (figure~\ref{fig:ident}).
 
 \subsection{Structures candidates et estimation}
-On considère des modèles linéaires à retard pur :
+On considère des modèles linéaires à retard pur~:
 \begin{equation}
 G_n(s)=\frac{\Delta T(s)}{U(s)}=\frac{K\,e^{-\theta s}}{\prod_{i=1}^{n}(1+\tau_i s)},\qquad n\in\{1,2,3\},
 \label{eq:model}
@@ -56,8 +61,8 @@ où $\Delta T$ est l'écart à la température de base, $K$ le gain statique ($^
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.52\linewidth]{figures/fig1_identification.png}
-  \caption{Essai d'identification du 20/12/2026 : température mesurée (points noirs), modèle d'ordre 1 avec retard (bleu) et modèle d'ordre 2 (rouge pointillé). La zone orange correspond à la chauffe forcée à 100~\% pendant 60~min.}
+  \includegraphics[width=0.49\linewidth]{figures/fig1_identification.png}
+  \caption{Essai d'identification du 20 décembre 2026~: température mesurée (points noirs), modèle d'ordre 1 avec retard (bleu) et modèle d'ordre 2 (rouge pointillé). La zone orange correspond à la chauffe forcée à 100~\% pendant 60~min.}
   \label{fig:ident}
 \end{figure}
 
@@ -67,17 +72,17 @@ où $\Delta T$ est l'écart à la température de base, $K$ le gain statique ($^
   \label{tab:models}
   \begin{tabular}{lccccccc}
     \toprule
-    Ordre & $\tau$ (min) & $\theta$ (min) & $K$ ($^\circ$C) & RMSE ($^\circ$C) & AIC & BIC \\
+    Ordre & $\tau_i$ (min) & $\theta$ (min) & $K$ ($^\circ$C) & RMSE ($^\circ$C) & AIC & BIC \\
     \midrule
-    1 & 68,0 & 12,0 & 1,974 & 0,0541 & --1427,1 & --1413,0 \\
-    2 & 63,2 / 4,9 & 7,75 & 1,918 & 0,0529 & --1435,9 & --1418,4 \\
-    3 & 63,3 / 3,7 / 3,7 & 5,5 & 1,926 & 0,0528 & --1435,1 & --1414,1 \\
+    1 & 68,0 & 12,0 & 1,974 & 0,0541 & $-$1427,1 & $-$1413,0 \\
+    2 & 63,2 / 4,9 & 7,75 & 1,918 & 0,0529 & $-$1435,9 & $-$1418,4 \\
+    3 & 63,3 / 3,7 / 3,7 & 5,5 & 1,926 & 0,0528 & $-$1435,1 & $-$1414,1 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 \subsection{Sélection de l'ordre}
-Le modèle d'ordre 1 donne un RMSE de 0,0541~$^\circ$C, soit environ la moitié de la résolution du DHT11 (0,1~$^\circ$C) et du bruit de mesure. L'ordre 2 réduit le RMSE de seulement 1,2~\% (0,0529~$^\circ$C) en ajoutant une constante de temps rapide de 4,9~min et un paramètre de retard. L'ordre 3 ne réduit plus rien (0,0528~$^\circ$C) et scinde les petits pôles en deux constantes égales de 3,7~min, ce qui traduit un sur-ajustement du bruit. Les erreurs de validation croisée (identification sur la chauffe, prédiction du refroidissement) sont comparables pour les trois ordres (RMSE froid 0,058 à 0,060~$^\circ$C). Le modèle d'ordre 1 avec retard est donc retenu pour la synthèse :
+Le modèle d'ordre 1 donne un RMSE de 0,0541~$^\circ$C, soit environ la moitié de la résolution du DHT11 (0,1~$^\circ$C) et du bruit de mesure. L'ordre 2 réduit le RMSE de seulement 0,0012~$^\circ$C, soit environ 2~\% (0,0529~$^\circ$C), en ajoutant une constante de temps rapide de 4,9~min, le retard passant de 12,0 à 7,75~min. L'ordre 3 ne réduit plus significativement le RMSE (0,0528~$^\circ$C) et scinde les petits pôles en deux constantes égales de 3,7~min, ce qui traduit un sur-ajustement du bruit. Les erreurs de validation croisée (identification sur la chauffe, prédiction du refroidissement) sont comparables pour les trois ordres (RMSE froid 0,058 à 0,060~$^\circ$C). Le modèle d'ordre 1 avec retard est donc retenu pour la synthèse~:
 \begin{equation}
 K=1{,}974~\text{$^\circ$C},\qquad \tau=68{,}0~\text{min},\qquad \theta=12{,}0~\text{min},\qquad \tau/\theta=5{,}67.
 \label{eq:fopdt}
@@ -87,7 +92,7 @@ Le modèle d'ordre 2 est conservé comme modèle indépendant de validation croi
 \section{Calcul du correcteur PID}
 
 \subsection{Structure du correcteur dans le système}
-Le correcteur implémenté sur la Pi est un PID à sortie saturée :
+Le correcteur implémenté sur la Pi est un PID à sortie saturée~\cite{astrom}~:
 \begin{equation}
 u(t)=\operatorname{sat}_{[0,1]}\!\left(K_p\,e(t)+K_i\int_0^t e(\xi)\,d\xi - K_d\,\dot{T}(t)\right),\qquad e(t)=T_{\mathrm{consigne}}-T(t),
 \label{eq:pid}
@@ -95,42 +100,42 @@ u(t)=\operatorname{sat}_{[0,1]}\!\left(K_p\,e(t)+K_i\int_0^t e(\xi)\,d\xi - K_d\
 avec $K_i$ exprimé par minute, dérivée sur la mesure lissée (filtre passe-bas de constante 2~min) et intégration conditionnelle anti-emballement. La sortie $u$ alimente un ordonnanceur PWM à fenêtre glissante de 900~s (impulsions minimales 60~s), et les changements d'état ON/OFF sont transmis par radio 433~MHz avec supervision de réception.
 
 \subsection{Synthèse IMC et SIMC}
-Pour un procédé FOPDT $K e^{-\theta s}/(1+\tau s)$, la méthode IMC-PI (Rivera \emph{et al.}) donne, pour un temps de boucle fermée désiré $\lambda$ :
+Pour un procédé FOPDT $K e^{-\theta s}/(1+\tau s)$, la méthode IMC-PI de Rivera \emph{et al.}~\cite{rivera} donne, pour un temps de boucle fermée désiré $\lambda$~:
 \begin{equation}
 K_p=\frac{\tau+\theta/2}{K(\lambda+\theta/2)},\qquad T_i=\tau+\frac{\theta}{2},\qquad K_i=\frac{K_p}{T_i}.
 \label{eq:imc}
 \end{equation}
-La méthode SIMC (Skogestad), plus robuste, s'écrit :
+La méthode SIMC de Skogestad~\cite{skogestad}, plus robuste, s'écrit~:
 \begin{equation}
 K_p=\frac{\tau}{K(\tau_c+\theta)},\qquad T_i=\min\!\big(\tau,\,4(\tau_c+\theta)\big),\qquad K_i=\frac{K_p}{T_i}.
 \label{eq:simc}
 \end{equation}
-Le terme dérivé n'est pas retenu ($K_d=0$) : le procédé est dominé par une constante de temps lente et la dérivée amplifie le bruit quantifié du DHT11 (l'IMC-PID conduirait à $T_d=5{,}5~\text{min}$ et $K_d\approx 6{,}9$ à $11{,}5$, inadapté au bruit du capteur).
+Le terme dérivé n'est pas retenu ($K_d=0$)~: le procédé est dominé par une constante de temps lente et la dérivée amplifie le bruit quantifié du DHT11 (l'IMC-PID conduirait à $T_d=5{,}5~\text{min}$ et $K_d\approx 6{,}9$ à $11{,}5~\text{min}\,^\circ\text{C}^{-1}$, un terme dérivé inadapté au bruit du capteur).
 
 \subsection{Choix du temps de boucle et comparaison}
-Avec $\tau=68$~min et $\theta=12$~min, le choix SIMC $\tau_c=2\theta=24$~min conduit à :
+Avec $\tau=68$~min et $\theta=12$~min, le choix SIMC $\tau_c=2\theta=24$~min conduit à~:
 \begin{equation}
 K_p=0{,}957,\qquad K_i=0{,}0141~\text{min}^{-1},\qquad K_d=0,\qquad T_i=68~\text{min}.
 \label{eq:chosen}
 \end{equation}
-Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:candidates} et~\ref{tab:robustness} comparent ce réglage à l'ancien réglage et aux variantes IMC/SIMC. Les simulations boucle fermée appliquent un échelon de consigne de $+1~^\circ$C sur 6~h, avec le vrai correcteur discret (période d'échantillonnage 15~s, saturations comprises), l'ordonnanceur PWM glissant et le modèle identifié.
+Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:candidates} et~\ref{tab:robustness} comparent ce réglage à l'ancien réglage et aux variantes IMC/SIMC. Les simulations boucle fermée utilisent le vrai correcteur discret (période d'échantillonnage 15~s, saturations comprises), l'ordonnanceur PWM glissant et le modèle identifié. La figure~\ref{fig:closedloop} montre la réponse à un échelon de $+1~^\circ$C sur 6~h, tandis que les indicateurs du tableau~\ref{tab:candidates} sont calculés sur 12~h simulées.
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.54\linewidth]{figures/fig2_closed_loop.png}
-  \caption{Réponses simulées à un échelon de $+1~^\circ$C (pointillé) : (a) modèle ordre 1, (b) validation sur le modèle ordre 2. L'ancien réglage (0,8 / 0,004) est très lent. Les synthèses IMC/SIMC atteignent la consigne en 1 à 2~h.}
+  \includegraphics[width=0.49\linewidth]{figures/fig2_closed_loop.png}
+  \caption{Réponses simulées sur 6~h à un échelon de $+1~^\circ$C (pointillé)~: (a) modèle ordre 1, (b) validation sur le modèle ordre 2. L'ancien réglage (0,8 / 0,004) est nettement plus lent. Les synthèses IMC/SIMC atteignent la consigne en 1 à 2~h.}
   \label{fig:closedloop}
 \end{figure}
 
 \begin{table}[H]
   \centering
-  \caption{Performances simulées sur le modèle d'ordre 1 (échelon +1~$^\circ$C, 12~h simulées) et marges de stabilité en boucle ouverte. $t_r$ : temps de montée 10--90~\%, $t_s$ : temps d'établissement à $\pm 0{,}1~^\circ$C, IAE : erreur absolue intégrée.}
+  \caption{Performances simulées sur le modèle d'ordre 1 (échelon +1~$^\circ$C, 12~h simulées) et marges de stabilité en boucle ouverte. $t_r$~: temps de montée 10--90~\%, $t_s$~: temps d'établissement à $\pm 0{,}1~^\circ$C, IAE~: erreur absolue intégrée.}
   \label{tab:candidates}
   \small
   \begin{tabular}{lccccccccc}
     \toprule
     Réglage & $K_p$ & $K_i$ & $T_i$ & Dépass. & $t_r$ & $t_s$ & IAE & PM & GM \\
-    & & (min$^{-1}$) & (min) & (\%) & (min) & (min) & ($^\circ$C$\cdot$h) & ($^\circ$) & (dB) \\
+    & & (min$^{-1}$) & (min) & (\%) & (min) & (min) & ($^\circ$C$\cdot$min) & ($^\circ$) & (dB) \\
     \midrule
     Actuel (empirique) & 0,800 & 0,0040 & 200 & 0,0 & 284,5 & 506,2 & 123,4 & 100,0 & 15,4 \\
     IMC PI, $\lambda=12$~min & 2,083 & 0,0281 & 74,0 & 2,4 & 68,5 & 104,2 & 50,9 & 49,7 & 6,7 \\
@@ -142,22 +147,22 @@ Les figures~\ref{fig:closedloop} et~\ref{fig:bode} et les tableaux~\ref{tab:cand
   \end{tabular}
 \end{table}
 
-\noindent Le réglage actuel n'atteint que 0,961 de l'échelon après 12~h (erreur résiduelle) avec un temps d'établissement de 506~min, ce qui explique la sous-chauffe observée sur la Pi. À l'inverse, le réglage SIMC $\tau_c=24$~min atteint la consigne avec un dépassement limité à 3,2~\%, un temps d'établissement de 104~min et des marges saines (PM $=70{,}9^\circ$, GM $=13{,}4$~dB). Sur le modèle d'ordre 2 de validation, il demeure très bon (dépassement 1,0~\%, $t_s=85{,}8$~min, IAE $=47{,}2$), ce qui confirme l'absence de dépendance excessive au choix de structure.
+\noindent Le réglage actuel n'atteint que 96,1~\% de l'échelon après 12~h (erreur résiduelle) avec un temps d'établissement de 506~min, ce qui explique la sous-chauffe observée sur la Raspberry Pi. À l'inverse, le réglage SIMC $\tau_c=24$~min atteint la consigne avec un dépassement limité à 3,2~\%, un temps d'établissement de 104~min et des marges saines (PM $=70{,}9^\circ$, GM $=13{,}4$~dB). Sur le modèle d'ordre 2 de validation, il reste performant (dépassement 1,0~\%, $t_r=71{,}2$~min, $t_s=85{,}8$~min, IAE $=47{,}2~^\circ\text{C}\cdot\text{min}$), ce qui confirme l'absence de dépendance excessive au choix de structure.
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.39\linewidth]{figures/fig3_bode.png}
-  \caption{Diagramme de Bode en boucle ouverte sur le modèle FOPDT identifié pour le réglage SIMC retenu (vert) et l'ancien réglage (gris pointillé). La marge de phase est d'environ 71$^\circ$ et la marge de gain de 13,4~dB.}
+  \includegraphics[width=0.38\linewidth]{figures/fig3_bode.png}
+  \caption{Diagramme de Bode en boucle ouverte sur le modèle FOPDT identifié pour le réglage SIMC retenu (vert) et l'ancien réglage (gris pointillé). La marge de phase est de 70,9$^\circ$ et la marge de gain de 13,4~dB.}
   \label{fig:bode}
 \end{figure}
 
 \begin{table}[H]
   \centering
-  \caption{Robustesse en simulation : variations indépendantes de $\pm 30~\%$ sur $K$, $\tau$ et $\theta$ (6 coins de robustesse, modèle d'ordre 1).}
+  \caption{Robustesse en simulation~: variations de $\pm 30~\%$ appliquées une à la fois sur $K$, $\tau$ et $\theta$ (six scénarios, modèle d'ordre 1).}
   \label{tab:robustness}
   \begin{tabular}{lccc}
     \toprule
-    Réglage & Dépassement max. (\%) & $t_s$ max. (min) & Valeur finale \\
+    Réglage & Dépassement max. (\%) & $t_s$ max. (min) & Valeur finale normalisée \\
     \midrule
     Actuel (0,8 / 0,004) & 3,1 & 675,0 & 0,93--0,98 \\
     IMC PI, $\lambda=12$~min & 7,1 & 170,2 & 1,00--1,00 \\
@@ -177,46 +182,46 @@ t_s(\pm5~\%)=\tau_{cl}\ln 20\approx 3{,}00\,\tau_{cl},\qquad
 t_s(\pm2~\%)=\tau_{cl}\ln 50\approx 3{,}91\,\tau_{cl}.
 \label{eq:rap1}
 \end{equation}
-Pour un deuxième ordre de pulsation propre $\omega_n$, d'amortissement $\zeta$ et de pulsation amortie $\omega_d=\omega_n\sqrt{1-\zeta^2}$, les relations classiques sont
+Pour un deuxième ordre d'amortissement $\zeta\in(0,1)$, de pulsation propre $\omega_n$ et de pulsation amortie $\omega_d=\omega_n\sqrt{1-\zeta^2}$, les relations classiques~\cite{seborg} sont
 \begin{equation}
 t_p=\frac{\pi}{\omega_d},\qquad
 M_p=\exp\!\left(\frac{-\pi\zeta}{\sqrt{1-\zeta^2}}\right),\qquad
 t_s(\pm2~\%)\approx\frac{4}{\zeta\omega_n}.
 \label{eq:rap2}
 \end{equation}
-Dans le domaine fréquentiel, la bande passante en boucle fermée $\omega_B$ est la pulsation où le module de la fonction de transfert fermée chute à $-3$~dB. Une bande plus large donne une réponse plus rapide, avec $t_r\approx 2{,}2/\omega_B$ pour un premier ordre.
+En fréquence, la bande passante en boucle fermée $\omega_B$ est la pulsation où le module du transfert fermé chute de 3~dB par rapport au gain continu. Plus $\omega_B$ est large, plus la réponse est rapide, avec $t_r\approx 2{,}2/\omega_B$ pour un premier ordre.
 
-Sur le modèle d'ordre~1 avec le réglage SIMC retenu, la simulation donne $t_r=73{,}8$~min, $t_s=103{,}5$~min pour une bande de $\pm0{,}1~^\circ$C adaptée à la résolution du DHT11, un dépassement de $3{,}2~\%$ et un IAE de $54{,}8~^\circ\text{C}\cdot\text{min}$. Le modèle d'ordre~2 de validation donne $t_r=71{,}2$~min, $t_s=85{,}8$~min, un dépassement de $1{,}0~\%$ et un IAE de $47{,}2~^\circ\text{C}\cdot\text{min}$. L'ancien réglage empirique conduisait à $t_r=284{,}5$~min et $t_s=506{,}2$~min. Le critère d'établissement utilise $\pm0{,}1~^\circ$C et non le $\pm2~\%$ normalisé, car le DHT11 ne résout pas mieux que $0{,}1~^\circ$C.
+Sur le modèle d'ordre~1 avec le réglage SIMC retenu, la simulation donne $t_r=73{,}8$~min, $t_s=103{,}5$~min pour un critère d'établissement de $\pm0{,}1~^\circ$C adapté à la résolution du DHT11, un dépassement de $3{,}2~\%$ et un IAE de $54{,}8~^\circ\text{C}\cdot\text{min}$. Le modèle d'ordre~2 de validation donne $t_r=71{,}2$~min, $t_s=85{,}8$~min, un dépassement de $1{,}0~\%$ et un IAE de $47{,}2~^\circ\text{C}\cdot\text{min}$. L'ancien réglage empirique conduisait à $t_r=284{,}5$~min et $t_s=506{,}2$~min. Ce critère de $\pm0{,}1~^\circ$C est préféré au $\pm2~\%$ normalisé, car le DHT11 ne résout pas mieux que $0{,}1~^\circ$C.
 
 \subsection{Erreur statique par le théorème de la valeur finale}
-Pour une erreur $e(t)$ de transformée $E(s)$, le théorème de la valeur finale donne, pour une boucle fermée stable,
+Pour une entrée de référence de transformée $R(s)$ et une erreur $E(s)$, avec $C(s)=K_p+K_i/s$ et $L(s)=C(s)G(s)$, le théorème de la valeur finale donne, pour une boucle fermée stable,
 \begin{equation}
 e_\infty=\lim_{t\to\infty} e(t)=\lim_{s\to0}s\,E(s),\qquad \frac{E(s)}{R(s)}=\frac{1}{1+L(s)}.
 \label{eq:fvt}
 \end{equation}
-Les constantes d'erreur statique associées sont $K_{\mathrm{pos}}=\lim_{s\to0}L(s)$, $K_v=\lim_{s\to0}sL(s)$ et $K_a=\lim_{s\to0}s^2L(s)$. Le correcteur comportant un intégrateur, la boucle est de type~1 et $G(0)=K$. On obtient donc $K_{\mathrm{pos}}\to\infty$, $K_v=K_iK$ et $K_a=0$ :
+Les constantes d'erreur statique associées sont $K_{\mathrm{pos}}=\lim_{s\to0}L(s)$, $K_v=\lim_{s\to0}sL(s)$ et $K_a=\lim_{s\to0}s^2L(s)$. Le correcteur comportant un intégrateur, la boucle ouverte est de type~1 et $G(0)=K$. On obtient donc $K_{\mathrm{pos}}\to\infty$, $K_v=K_iK$ et $K_a=0$~:
 \begin{equation}
 \begin{array}{lccc}
 \text{Entrée} & R(s) & \text{Erreur statique} & \text{Valeur pour le réglage SIMC}\\
 \hline
 \text{Échelon }r_0H(t) & r_0/s & r_0/(1+K_{\mathrm{pos}})=0 & 0\\
-\text{Rampe }vt & v/s^2 & v/K_v=v/(K_iK) & v/0{,}0278~\text{min}^{-1}\\
+\text{Rampe }vt & v/s^2 & v/K_v=v/(K_iK) & v/(0{,}0278~\text{min}^{-1})\\
 \text{Parabole }at^2/2 & a/s^3 & a/K_a & \infty
 \end{array}
 \label{eq:errors}
 \end{equation}
-Ainsi, avec $K_v=0{,}0141\times1{,}974=0{,}0278~\text{min}^{-1}$, une rampe de consigne de $0{,}01~^\circ$C/min produirait une erreur de traînage de $0{,}36~^\circ$C, contre $1{,}27~^\circ$C avec l'ancien réglage ($K_i=0{,}004$). Un échelon de consigne ou une perturbation thermique constante est annulé en régime permanent par l'intégrateur. Ces résultats supposent le système linéaire stable et hors saturation. En pratique, la saturation du duty entre 0 et 1, l'anti-emballement et la précision du DHT11 limitent la précision réelle.
+Ainsi, avec $K_v=0{,}0141\times1{,}974=0{,}0278~\text{min}^{-1}$, une rampe de consigne de $0{,}01~^\circ$C/min produirait une erreur de traînage de $0{,}36~^\circ$C, contre $1{,}27~^\circ$C avec l'ancien réglage ($K_i=0{,}004~\text{min}^{-1}$). Un échelon de consigne ou une perturbation thermique constante est annulé en régime permanent par l'intégrateur. Ces résultats supposent le système linéaire stable et hors saturation. En pratique, la saturation du duty entre 0 et 1, l'anti-emballement de l'intégrateur et la résolution du DHT11 limitent la précision réelle.
 
 \section{Validation expérimentale et intégration}
 
-Le réglage SIMC calculé a été appliqué en direct sur la Raspberry Pi. Pour vérifier la chaîne de calcul sans attendre un cycle thermique complet, un échelon de consigne temporaire de $+0{,}2~^\circ$C (de 20,4 à 20,6~$^\circ$C) a été imposé le 20/12/2026 à 14:17:48. Le terme proportionnel calculé vaut $K_p\,e=0{,}957\times0{,}2=0{,}1914$, soit un duty initial de 19,14~\% et une durée ON cible de $172{,}3$~s sur la fenêtre glissante de 900~s. Le système a effectivement commandé l'allumage à 14:17:48 avec un duty calculé de 0,1914. La température mesurée n'ayant pas encore réagi (inertie du radiateur et du capteur), l'intégrale s'est accumulée jusqu'à 0,0169 et le duty est monté à 30,4~\% ($T_{\mathrm{ON}}$ cible 273,6~s), comportement conforme à l'action intégrale. À 14:22:20, la consigne a été restaurée à 19,5~$^\circ$C et la chauffe s'est arrêtée proprement (trame OFF et renvoi rapide à 14:22:40). L'état final est stable : température 20,3~$^\circ$C, consigne 19,5~$^\circ$C, radiateur OFF, correcteur PID actif avec $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, période 15~min, fenêtre glissante. Aucun incident de sécurité ni erreur RF n'a été relevé. Les renvois RF rapides (20~s, 3 essais) et le rafraîchissement périodique d'état (5~min) restent actifs pour compenser la faiblesse de la liaison radio.
+Le réglage SIMC calculé a été appliqué en direct sur la Raspberry Pi. Pour vérifier la chaîne de calcul sans attendre un cycle thermique complet, un échelon de consigne temporaire de $+0{,}2~^\circ$C (de 20,4 à 20,6~$^\circ$C) a été imposé le 20 décembre 2026 à 14~h~17~min~48~s. Le terme proportionnel calculé vaut $K_p\,e=0{,}957\times0{,}2=0{,}1914$, soit un duty initial de 19,14~\% et une durée ON cible de $172{,}3$~s sur la fenêtre glissante de 900~s. Le système a effectivement commandé l'allumage à 14~h~17~min~48~s avec un duty calculé de 0,1914. La température mesurée n'ayant pas encore réagi (inertie du radiateur et du capteur), l'intégrale s'est accumulée jusqu'à 0,0169 et le duty est monté à 30,4~\% ($T_{\mathrm{ON}}$ cible 273,6~s), comportement conforme à l'action intégrale. À 14~h~22~min~20~s, la consigne a été restaurée à 19,5~$^\circ$C et la chauffe s'est arrêtée proprement (trame OFF et renvoi rapide à 14~h~22~min~40~s). L'état final est stable~: température 20,3~$^\circ$C, consigne 19,5~$^\circ$C, radiateur OFF, correcteur PID actif avec $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, période 15~min, fenêtre glissante. Aucun incident de sécurité ni erreur RF n'a été relevé. Les renvois RF rapides (20~s, 3 essais) et le rafraîchissement périodique d'état (5~min) restent actifs pour compenser la faiblesse de la liaison radio.
 
 \section{Conclusion et recommandations}
 
-L'essai dédié montre qu'un modèle du premier ordre avec retard ($K=1{,}974~^\circ$C, $\tau=68{,}0$~min, $\theta=12{,}0$~min) décrit le système avec un RMSE de 0,054~$^\circ$C, inférieur à la résolution du DHT11. Les ordres 2 et 3 n'apportent pas de gain significatif. La synthèse SIMC ($\tau_c=24$~min) fournit $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, divise par environ 5 le temps d'établissement simulé, supprime l'erreur résiduelle, conserve des marges confortables (PM $=71^\circ$, GM $=13{,}4$~dB) et reste robuste à $\pm 30~\%$. Le test embarqué confirme la chaîne PID--PWM--RF. Le terme dérivé est omis à cause du bruit du DHT11. Une identification saisonnière reste recommandée.
+L'essai dédié montre qu'un modèle du premier ordre avec retard ($K=1{,}974~^\circ$C, $\tau=68{,}0$~min, $\theta=12{,}0$~min) décrit le système avec un RMSE de 0,054~$^\circ$C, inférieur à la résolution du DHT11. Les ordres 2 et 3 n'apportent pas de gain significatif. La synthèse SIMC ($\tau_c=24$~min) fournit $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$, $K_d=0$, divise par environ 5 le temps d'établissement simulé, supprime l'erreur résiduelle, conserve des marges confortables (PM $=71^\circ$, GM $=13{,}4$~dB) et reste robuste à $\pm 30~\%$. Le test embarqué confirme la chaîne PID-PWM-RF. Le terme dérivé est omis à cause du bruit du DHT11. Une identification saisonnière reste recommandée.
 
 \begin{thebibliography}{9}
-\footnotesize
+\scriptsize
 \setlength{\itemsep}{0pt}
 \setlength{\parsep}{0pt}
 \bibitem{astrom} K.~J. Åström et T.~Hägglund, \emph{Advanced PID Control}, ISA, 2006.
