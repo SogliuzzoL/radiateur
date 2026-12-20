@@ -12,10 +12,10 @@ L'ordonnanceur `SlidingWindowPwmScheduler` défini par l'ADR-0014 allumait le ra
 
 Remplacer les seuils asymétriques de la fenêtre glissante par une bande symétrique de ±`sliding_band_s`, avec une valeur par défaut de 30 s :
 
-- le déficit `u(t)P - t_on(t)` déclenche l'allumage lorsqu'il atteint `+band_s` et l'extinction lorsqu'il atteint `-band_s` ;
-- les durées minimales ON et OFF de 60 s sont conservées ;
-- lorsque le temps OFF cible `P - uP` est inférieur au minimum d'extinction, la cible est portée à `P` pour maintenir le radiateur allumé en continu à forte demande ;
-- `sliding_band_s` est réglable entre 5 et 120 s par configuration, API `/api/control` et UI, avec repli à 30 s pour les réglages persistés anciens ;
+- le déficit `u(t)P - t_on(t)` déclenche l'allumage lorsqu'il atteint `+band_s` et l'extinction lorsqu'il atteint `-band_s`.
+- les durées minimales ON et OFF de 60 s sont conservées.
+- lorsque le temps OFF cible `P - uP` est inférieur au minimum d'extinction, la cible est portée à `P` pour maintenir le radiateur allumé en continu à forte demande.
+- `sliding_band_s` est réglable entre 5 et 120 s par configuration, API `/api/control` et UI, avec repli à 30 s pour les réglages persistés anciens.
 - la période PWM de 15 min et les gains PID ne changent pas.
 
 Cette décision remplace l'algorithme de seuils de l'ADR-0014 tout en conservant le mode glissant et le mode fixe.
