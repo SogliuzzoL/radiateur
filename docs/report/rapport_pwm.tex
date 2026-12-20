@@ -1,0 +1,424 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\renewcommand{\figurename}{Figure}
+\renewcommand{\tablename}{Tableau}
+\renewcommand{\refname}{Références}
+\renewcommand{\abstractname}{Résumé}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+\renewcommand{\arraystretch}{1.0}
+\setlength{\abovedisplayskip}{5pt plus 1pt minus 1pt}
+\setlength{\belowdisplayskip}{5pt plus 1pt minus 1pt}
+
+\title{\vspace{-1.2cm}\textbf{Fenêtrage PWM et conversion tout-ou-rien de la commande PID\\pour un radiateur électrique à huile}}
+\author{Projet Radiateur (SogliuzzoL)}
+\date{20 décembre 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.5cm}
+
+\begin{abstract}
+\small
+\noindent
+Le thermostat du radiateur à huile convertit la sortie continue d'un PID en impulsions tout-ou-rien transmises par radio 433~MHz. Ce rapport compare la fenêtre fixe, la fenêtre glissante actuelle, une fenêtre glissante à seuils symétriques, une fenêtre à mémoire exponentielle, la modulation delta-sigma et les régulations tout-ou-rien directes. La recherche de l'existant et les calculs harmoniques montrent qu'une période de 10 à 15~min est un compromis adapté à la constante de temps thermique de 68~min, tout en restant compatible avec l'impulsion minimale de 60~s et la charge RF. Les simulations sur le modèle identifié et sur deux modèles de validation confirment que le PID à duty cycle reste la meilleure architecture disponible. La fenêtre glissante actuelle souffre toutefois de deux défauts : elle sous-livre le duty de 4 à 6~\% et plafonne à 93,9~\% même pour une demande de 100~\%, à cause de seuils asymétriques. Une version à seuils symétriques de ±30~s, à période 900~s, corrige ces défauts, réduit l'IAE de 54,9 à 52,9~$^\circ$C$\cdot$min et le temps d'établissement robuste de 144 à 137~min, sans augmenter le nombre nominal de commutations. La modulation delta-sigma à 60~s améliore l'ondulation mais multiplie les émissions RF par 3,4. La fenêtre exponentielle reste limitée par une bande morte à faible duty et l'hystérésis produit une ondulation de 0,4 à 1,2~$^\circ$C. La solution recommandée est donc de conserver le duty cycle PID sur 15~min et de remplacer l'ordonnanceur glissant asymétrique par l'ordonnanceur glissant symétrique à bande 30~s.
+\end{abstract}
+
+\section{Contexte et question}
+
+Le système régule la température d'une pièce avec un radiateur à huile dont la puissance est commutée par une prise radio 433~MHz tout-ou-rien. La sortie du correcteur PID est une fraction $u(t)\in[0,1]$ de temps de chauffe, convertie en créneaux ON/OFF. L'installation impose deux contraintes fortes : une impulsion minimale de 60~s pour limiter la multiplication des trames RF et une puissance maximale de 100~\% pendant les phases de montée en température. Chaque commutation déclenche une trame initiale, jusqu'à trois renvois rapides à 20~s d'intervalle et un rafraîchissement périodique toutes les 300~s. Le capteur DHT11 est lu toutes les 12~s, filtré par médiane glissante sur trois lectures et quantifié par pas de 0,1~$^\circ$C.
+
+Le modèle thermique identifié lors de l'essai dédié du 20 décembre 2026 est un premier ordre avec retard, de gain $K=1{,}974~^\circ$C par unité de duty, de constante de temps $\tau=68{,}0$~min et de retard pur $\theta=12{,}0$~min. Le rapport d'identification précédent fournit aussi un modèle d'ordre 2 de validation et les gains PID retenus par synthèse SIMC, $K_p=0{,}957$, $K_i=0{,}0141~\text{min}^{-1}$ et $K_d=0$ \cite{rapportpid}. Le mode PID actuellement déployé utilise une fenêtre glissante de 15~min.
+
+La question posée est double. D'une part, faut-il conserver une conversion en duty cycle et avec quelle fenêtre temporelle, fixe, glissante, exponentielle ou autre~? D'autre part, le duty cycle est-il réellement la meilleure manière d'utiliser un PID lorsque l'actionneur est tout-ou-rien~? Ce rapport répond par une recherche de l'existant, des calculs analytiques, des simulations reproductibles et l'analyse des essais embarqués disponibles.
+
+\section{Recherche de l'existant}
+
+\subsection{Time proportioning et période de cycle}
+
+La conversion d'une sortie PID analogique en impulsions tout-ou-rien porte le nom de \emph{time proportioning} ou modulation de largeur d'impulsion lente. Dans les régulateurs industriels, la période de cycle est choisie assez courte pour que l'inertie thermique de la charge lisse les créneaux. Eurotherm indique qu'une période typique est de 20~s et que les charges à faible masse thermique nécessitent des périodes plus courtes, jusqu'à 0,2~s avec un relais statique \cite{eurotherm}. La période peut aussi varier avec la demande de puissance. Cette règle rejoint les ouvrages de régulation qui recommandent de placer la fréquence de commutation très au-dessus de la bande passante du procédé pour que l'actionneur soit vu comme un gain moyen \cite{astrom,seborg}.
+
+Le radiateur à huile est un cas extrême de charge lente. Sa constante de temps de 68~min permettrait en théorie des cycles beaucoup plus courts, mais la liaison RF et l'impulsion minimale de 60~s interdisent de descendre sous quelques minutes sans multiplier les commutations. La littérature industrielle ne traite donc pas directement le cas d'une période de 10 à 15~min imposée par une prise connectée.
+
+\subsection{Fenêtres fixe, glissante et exponentielle}
+
+La fenêtre fixe découpe le temps en périodes de durée $P$. Au début de chaque période, le duty $u$ est figé et la chauffe dure $uP$. Cette méthode est simple, déterministe et donne une moyenne exacte dans la plage de duty accessible. Elle présente deux limites : le duty n'est actualisé qu'à la frontière de période et un changement de consigne ou une perturbation survenant juste après cette frontière attend la période suivante.
+
+La fenêtre glissante actuelle calcule le temps de chauffe cumulé sur les $P$ dernières secondes et compare ce cumul à la cible $uP$. Elle réagit sans frontière fixe, au prix d'une logique de seuils et d'un nombre de commutations plus élevé. Une variante naturelle consiste à remplacer le noyau rectangulaire des $P$ dernières secondes par une pondération exponentielle du passé. Cette fenêtre exponentielle à mémoire courte n'est pas documentée comme standard dans la littérature de régulation thermique. Elle a été testée ici comme variante expérimentale.
+
+\subsection{Modulation delta-sigma et densité d'impulsions}
+
+La modulation delta-sigma, ou \emph{pulse density modulation} (PDM), convertit une valeur continue en une suite d'impulsions binaires dont la densité moyenne reproduit la valeur demandée. Elle est utilisée en électronique de puissance pour la commande de charges résistives et de radiateurs, notamment avec commutation au passage par zéro \cite{suzuki2016,yoneya2010,yoneya2011,yoneya2010pdm}. Suzuki et Yoneya ont appliqué cette modulation à un radiateur à halogène et montré qu'elle ajuste finement la puissance avec des commutations synchronisées. Yoneya a proposé des variantes à motif d'impulsions et à période multi-cycles.
+
+Transposée à la prise RF, la modulation delta-sigma se programme par blocs de durée $Q$, par exemple 60~s ou 180~s, avec un accumulateur numérique. Elle répartit les impulsions régulièrement et garantit une moyenne exacte sur le long terme, y compris à très faible duty. Son inconvénient est le nombre de commutations : un quantum de 60~s produit jusqu'à une commutation par minute à 50~\%. Les études citées portent sur des charges chauffantes rapides et des convertisseurs statiques, pas sur une liaison radio limitée en débit.
+
+\subsection{Régulation tout-ou-rien directe}
+
+L'hystérésis sur la température est la méthode la plus ancienne. Elle ne cherche pas à moyenniser la puissance : le radiateur est pleinement allumé sous le seuil bas et éteint au-dessus du seuil haut. Le manuel Eurotherm rappelle que l'amplitude et la période des oscillations dépendent du retard thermique entre la source et le capteur et qu'une hystérésis typique de 1~$^\circ$C convient aux applications non critiques \cite{eurotherm}. Les ouvrages de régulation la traitent comme la référence à battre pour les actionneurs tout-ou-rien \cite{astrom,seborg}. Une variante consiste à transformer directement la sortie PID en seuil ON/OFF avec bande morte, sans PWM. Elle est également évaluée ici.
+
+\subsection{Synthèse des stratégies évaluées}
+
+Le tableau~\ref{tab:strategies} résume les variantes retenues pour l'étude. Toutes utilisent le même PID et le même minimum d'impulsion de 60~s, sauf les références continue et hystérésis.
+
+\begin{table}[H]
+  \centering
+  \caption{Stratégies de modulation comparées.}
+  \label{tab:strategies}
+  \small
+  \begin{tabular}{p{3.2cm}p{6.2cm}p{4.4cm}}
+    \toprule
+    Stratégie & Principe & Paramètre principal \\
+    \midrule
+    Continue idéale & $u(t)$ appliqué directement au modèle & Référence sans quantification \\
+    Fixe & Duty figé au début de chaque période, ON au début & Période $P$ \\
+    Glissante actuelle & Cumul ON sur $P$ secondes, seuils $+60$~s et $0$~s & Période $P$ \\
+    Glissante symétrique & Erreur de cumul encadrée par $\pm b_t$, saturation gérée & Période $P$, bande $b_t$ \\
+    Exponentielle & Moyenne exponentielle du passé, seuils $\pm b_u$ autour de $u$ & Constante $\tau_e$, bande $b_u$ \\
+    Delta-sigma & Accumulateur de duty, impulsion par bloc de durée $Q$ & Quantum $Q$ \\
+    PID seuil & Sortie PID comparée à deux seuils $0{,}45$ et $0{,}55$ & Bandes et impulsions minimales \\
+    Hystérésis & Seuils sur la température, sans PID & Hystérésis 0,2 ou 1,0~$^\circ$C \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Modèle, calculs et protocole}
+
+\subsection{Modèles thermiques}
+
+Le modèle principal est le FOPDT identifié \cite{rapportpid} :
+\begin{equation}
+G(s)=\frac{K e^{-\theta s}}{1+\tau s},\qquad K=1{,}9737~\text{$^\circ$C},\quad \tau=67{,}99~\text{min},\quad \theta=12{,}00~\text{min}.
+\label{eq:fopdt}
+\end{equation}
+Le modèle d'ordre 2 de validation possède $K=1{,}9185~^\circ$C, des constantes de temps 63,25~min et 4,89~min et un retard de 7,75~min. Un modèle d'ordre 3, avec trois constantes de temps, sert de second modèle de validation. Les sorties sont exprimées en écart normalisé autour de l'équilibre initial, un échelon de consigne de $+1~^\circ$C correspondant à une cible de 1.
+
+\subsection{Correcteur et ordonnanceurs}
+
+Le PID de production est discrétisé à la seconde avec anti-emballement conditionnel, filtre de dérivée de constante 2~min et sortie saturée dans $[0,1]$. Les gains de synthèse non arrondis sont $K_p=0{,}956834$, $K_i=0{,}0140738~\text{min}^{-1}$ et $K_d=0$. Le correcteur est réinitialisé lors d'un changement de consigne, comme dans le moteur réel, ce qui aligne le début de la fenêtre fixe sur l'échelon.
+
+Pour la fenêtre glissante symétrique proposée, on note $t_{\mathrm{on}}(t)$ le temps de chauffe cumulé dans la fenêtre $[t-P,t]$ et $e(t)=u(t)P-t_{\mathrm{on}}(t)$ le déficit de chauffe. L'ordonnanceur actuel allume lorsque $e\ge t_{\min}$ avec $t_{\min}=60$~s et éteint lorsque $e\le0$. L'ordonnanceur symétrique utilise deux seuils :
+\begin{equation}
+\begin{aligned}
+\text{allumage si } & e(t)\ge +b_t,\\
+\text{extinction si } & e(t)\le -b_t,
+\end{aligned}
+\qquad b_t=30~\text{s},
+\label{eq:sym}
+\end{equation}
+avec impulsions minimales de 60~s et extinction minimale de 60~s. Si la demande vérifie $P-uP<t_{\mathrm{off}}$, la cible est portée à $P$ pour éviter un cycle artificiel d'extinction de 60~s à pleine puissance. Pour la fenêtre exponentielle, la bande $b_u$ est sans dimension. Elle entretient un état $m(t)$ tel que
+\begin{equation}
+\frac{dm}{dt}=\frac{q(t)-m(t)}{\tau_e},\qquad q(t)\in\{0,1\},
+\label{eq:expo}
+\end{equation}
+et allume lorsque $m\le u-b_u$, éteint lorsque $m\ge u+b_u$. La modulation delta-sigma utilise un accumulateur $a$ par blocs de durée $Q$ : $a\leftarrow a+u$, puis $q=1$ et $a\leftarrow a-1$ si $a\ge1$, sinon $q=0$ \cite{suzuki2016}.
+
+\subsection{Calculs analytiques : ondulation et marge de stabilité}
+
+Un signal PWM rectangulaire de période $P$, de duty $u$ et d'amplitude 0--1 possède des harmoniques aux pulsations $\omega_n=2\pi n/P$ d'amplitude $2|\sin(\pi n u)|/(n\pi)$. Pour le modèle du premier ordre, l'ondulation crête-à-crête en régime établi s'approxime par
+\begin{equation}
+\Delta T_{pp}(P,u)\approx 2K\sum_{n=1}^{\infty}\frac{2|\sin(\pi n u)|}{\pi n}\frac{1}{\sqrt{1+(2\pi n\tau/P)^2}}.
+\label{eq:ripple}
+\end{equation}
+Le retard ne modifie pas le module de $G(j\omega)$, donc l'atténuation thermique dépend surtout du rapport $P/\tau$. Par ailleurs, une fenêtre de période $P$ agit comme un échantillonneur-bloqueur ou une moyenne glissante dont le déphasage basse fréquence équivaut à un retard supplémentaire d'environ $P/2$. Le tableau~\ref{tab:analytic} donne l'évolution de la marge de phase, de la marge de gain et de l'ondulation calculée à $u=0{,}5$.
+
+\begin{table}[H]
+  \centering
+  \caption{Calculs analytiques pour le modèle FOPDT et le réglage SIMC. La marge de phase continue vaut 70,9$^\circ$ et la marge de gain 13,5~dB. Le retard équivalent $P/2$ est ajouté au retard du procédé.}
+  \label{tab:analytic}
+  \small
+  \begin{tabular}{cccccc}
+    \toprule
+    Période $P$ (s) & Retard $P/2$ (min) & Marge de phase ($^\circ$) & Marge de gain (dB) & Ondulation théorique à $u=0{,}5$ ($^\circ$C) \\
+    \midrule
+    300 & 2,5 & 66,9 & 11,8 & 0,036 \\
+    600 & 5,0 & 62,9 & 10,4 & 0,073 \\
+    900 & 7,5 & 59,0 & 9,2 & 0,109 \\
+    1200 & 10,0 & 55,0 & 8,2 & 0,145 \\
+    1800 & 15,0 & 47,0 & 6,4 & 0,217 \\
+    3600 & 30,0 & 23,2 & 2,6 & 0,432 \\
+    7200 & 60,0 & $-24{,}6$ & $-2{,}1$ & 0,844 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Ces calculs encadrent le choix de la période. À 300~s, la marge reste proche de 67$^\circ$ et l'ondulation de 0,036~$^\circ$C, mais le minimum de 60~s impose une résolution de 20~\% du duty et 20 à 23 commutations par heure. À 3600~s, la marge chute à 23$^\circ$ et la marge de gain à 2,6~dB, sous le seuil usuel de robustesse, tandis que l'ondulation dépasse 0,4~$^\circ$C, quatre fois la résolution du DHT11. La zone 600--900~s se situe sur le compromis utile.
+
+\subsection{Indicateurs et scénarios}
+
+Chaque simulation applique un échelon de consigne de $+1~^\circ$C depuis l'équilibre, sur 12~h, avec un pas de temps de 1~s identique à la boucle du moteur. Les indicateurs sont le dépassement maximal, le temps de montée 10--90~\%, le temps d'établissement à $\pm0{,}1~^\circ$C, l'erreur absolue intégrée (IAE) en $^\circ$C$\cdot$min, l'ondulation crête-à-crête sur les quatre dernières heures, le nombre de commutations par heure et une estimation des émissions RF par heure. Chaque commutation est comptée comme une émission initiale suivie de trois renvois rapides potentiels, soit quatre émissions, auxquelles s'ajoutent les douze rafraîchissements d'état par heure, ce qui donne
+\begin{equation}
+N_{\mathrm{RF/h}}\approx 4\,N_{\mathrm{comm/h}}+12.
+\label{eq:rf}
+\end{equation}
+Cette estimation est une borne haute représentative du trafic observé sur la Pi, où deux à trois renvois rapides suivent chaque commutation.
+
+Trois familles d'essais complètent le scénario nominal. La première quantifie le duty réellement délivré en boucle ouverte pour des consignes de 2 à 100~\%. La deuxième remplace la mesure idéale par une mesure DHT11 quantifiée à 0,1~$^\circ$C, lue toutes les 12~s et filtrée par médiane sur trois lectures, avec et sans bruit additif de 0,05~$^\circ$C sur cinq tirages. La troisième applique les six variations de $\pm30~\%$ sur $K$, $\tau$ et $\theta$, ainsi que les modèles d'ordre 2 et 3. Enfin, une perturbation de charge de $-0{,}2~^\circ$C est injectée à quatre phases différentes de la période pour mesurer la sensibilité à la phase des fenêtres fixes.
+
+\section{Résultats}
+
+\subsection{Balayage de la période}
+
+La figure~\ref{fig:period} et le tableau~\ref{tab:period} présentent le balayage de 300 à 7200~s pour les fenêtres fixe et glissante actuelle. La fenêtre fixe à 300~s donne l'IAE la plus faible parmi les fenêtres non idéales, 49,2~$^\circ$C$\cdot$min, mais au prix de 22,9 commutations/h et environ 104 émissions RF/h, avec une résolution de duty de 20~\%. La fenêtre fixe à 600~s divise ces commutations par deux, avec 52,7~$^\circ$C$\cdot$min et 0,073~$^\circ$C d'ondulation. Au-delà de 900~s, le dépassement et l'ondulation augmentent rapidement. À 3600~s, la fenêtre fixe dépasse 31~\% et l'ondulation 0,44~$^\circ$C, ce qui exclut la période d'une heure. La fenêtre glissante actuelle reste meilleure que la fenêtre fixe à 900~s en dépassement et en établissement, mais elle s'effondre aussi au-delà de 1200~s.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/pwm_fig1_period_sweep.png}
+  \caption{Effet de la période PWM sur l'IAE, l'ondulation en régime établi et la charge RF estimée. La ligne verticale marque 15~min.}
+  \label{fig:period}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Balayage de la période sur le modèle FOPDT, échelon $+1~^\circ$C sur 12~h, sans bruit de mesure.}
+  \label{tab:period}
+  \scriptsize
+  \begin{tabular}{llcccccc}
+    \toprule
+    Mode & $P$ (s) & Dépass. (\%) & $t_s$ (min) & IAE ($^\circ$C$\cdot$min) & Ondulation ($^\circ$C) & Comm./h & RF/h \\
+    \midrule
+    Fixe & 300 & 1,81 & 107,2 & 49,2 & 0,037 & 22,9 & 104 \\
+    Fixe & 600 & 3,63 & 112,5 & 52,7 & 0,073 & 11,6 & 58 \\
+    Fixe & 900 & 5,43 & 162,1 & 57,0 & 0,109 & 7,6 & 42 \\
+    Fixe & 1200 & 7,24 & 192,4 & 65,0 & 0,146 & 5,8 & 35 \\
+    Fixe & 1800 & 10,83 & 717,7 & 75,5 & 0,218 & 3,9 & 28 \\
+    Fixe & 3600 & 31,57 & 709,3 & 111,1 & 0,437 & 1,9 & 20 \\
+    Fixe & 7200 & 68,51 & 720,0 & 286,5 & 1,398 & 0,4 & 14 \\
+    \midrule
+    Glissante & 300 & 2,13 & 113,0 & 56,7 & 0,043 & 20,4 & 94 \\
+    Glissante & 600 & 3,87 & 110,2 & 58,0 & 0,078 & 11,2 & 57 \\
+    Glissante & 900 & 3,07 & 102,4 & 54,9 & 0,061 & 14,3 & 69 \\
+    Glissante & 1200 & 8,80 & 155,5 & 71,6 & 0,176 & 5,3 & 33 \\
+    Glissante & 1800 & 12,59 & 713,1 & 82,8 & 0,245 & 3,5 & 26 \\
+    Glissante & 3600 & 14,85 & 713,4 & 82,2 & 0,244 & 3,8 & 27 \\
+    Glissante & 7200 & 16,31 & 718,9 & 88,3 & 0,305 & 2,7 & 23 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Comparaison des architectures}
+
+Le tableau~\ref{tab:arch} et la figure~\ref{fig:step} comparent les architectures au scénario nominal. La sortie continue idéale donne l'IAE de référence 36,0~$^\circ$C$\cdot$min et un établissement en 82,9~min sans ondulation. Les fenêtres 10 et 15~min s'en approchent avec un dépassement de 3 à 4~\% et une ondulation inférieure à la résolution du DHT11. La fenêtre glissante actuelle à 900~s obtient 54,9~$^\circ$C$\cdot$min et 102,4~min, avec 14,3 commutations/h. La version symétrique à bande 30~s améliore l'IAE à 52,9~$^\circ$C$\cdot$min et le temps de montée à 60,8~min pour exactement 14,2 commutations/h. Avec une bande de 15~s, l'IAE descend à 49,8~$^\circ$C$\cdot$min et l'établissement à 88,8~min, mais les commutations grimpent à 22,6/h et les émissions RF à 102/h.
+
+La modulation delta-sigma à 60~s est la plus proche de la sortie continue en IAE, 47,8~$^\circ$C$\cdot$min, et en ondulation, 0,029~$^\circ$C, mais elle exige 56,2 commutations/h, soit 237 émissions RF/h, environ 3,4 fois la fenêtre glissante. Avec un quantum de 180~s, elle retombe à 55,1~$^\circ$C$\cdot$min, 0,100~$^\circ$C d'ondulation et 18,3 commutations/h, sans avantage décisif sur la fenêtre glissante. La fenêtre exponentielle à $\tau_e=600$~s et bande 0,15 obtient 55,2~$^\circ$C$\cdot$min et 10,8 commutations/h, mais on verra qu'elle ne couvre pas les faibles et forts duties. Le seuil direct sur la sortie PID et l'hystérésis à 0,2~$^\circ$C produisent 22 à 24~\% de dépassement, une ondulation de 0,45 à 0,49~$^\circ$C et ne s'établissent jamais dans la bande $\pm0{,}1~^\circ$C. L'hystérésis à 1~$^\circ$C atteint 1,16~$^\circ$C d'ondulation.
+
+\begin{table}[H]
+  \centering
+  \caption{Performances nominales sur le modèle FOPDT, échelon $+1~^\circ$C sur 12~h. $t_r$ est le temps de montée 10--90~\%, $t_s$ le temps d'établissement à $\pm0{,}1~^\circ$C.}
+  \label{tab:arch}
+  \scriptsize
+  \begin{tabular}{lccccccc}
+    \toprule
+    Stratégie & Dépass. (\%) & $t_r$ (min) & $t_s$ (min) & IAE ($^\circ$C$\cdot$min) & Ondul. ($^\circ$C) & Comm./h & RF/h \\
+    \midrule
+    Continue idéale & 0,00 & 79,1 & 82,9 & 36,0 & 0,000 & 0,0 & 12 \\
+    Fixe 300~s & 1,81 & 58,8 & 107,2 & 49,2 & 0,037 & 22,9 & 104 \\
+    Fixe 600~s & 3,63 & 50,4 & 112,5 & 52,7 & 0,073 & 11,6 & 58 \\
+    Fixe 900~s & 5,43 & 44,5 & 162,1 & 57,0 & 0,109 & 7,6 & 42 \\
+    Glissante actuelle 900~s & 3,07 & 72,8 & 102,4 & 54,9 & 0,061 & 14,3 & 69 \\
+    Glissante symétrique 900~s, $b_t=30$~s & 3,17 & 60,8 & 103,7 & 52,9 & 0,061 & 14,2 & 69 \\
+    Glissante symétrique 900~s, $b_t=15$~s & 2,04 & 68,3 & 88,8 & 49,8 & 0,040 & 22,6 & 102 \\
+    Exponentielle 600~s, $b_u=0{,}15$ & 3,90 & 67,0 & 100,4 & 55,2 & 0,078 & 10,8 & 55 \\
+    Delta-sigma 60~s & 1,58 & 66,5 & 94,0 & 47,8 & 0,029 & 56,2 & 237 \\
+    Delta-sigma 180~s & 5,32 & 63,5 & 93,2 & 55,1 & 0,100 & 18,3 & 85 \\
+    Delta-sigma 300~s & 9,26 & 55,5 & 122,3 & 63,3 & 0,158 & 10,5 & 54 \\
+    PID seuil 0,45/0,55 & 22,22 & 37,9 & 720,0 & 109,2 & 0,445 & 1,8 & 19 \\
+    Hystérésis 0,2~$^\circ$C & 24,15 & 37,9 & 720,0 & 113,9 & 0,487 & 1,7 & 19 \\
+    Hystérésis 1,0~$^\circ$C & 57,67 & 37,9 & 720,0 & 233,9 & 1,158 & 0,6 & 14 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/pwm_fig2_step.png}
+  \caption{Réponse à un échelon de $+1~^\circ$C sur le modèle FOPDT et ondulation résiduelle en fin d'essai, en millidegrés.}
+  \label{fig:step}
+\end{figure}
+
+La figure~\ref{fig:chrono} montre les chronogrammes en régime établi. La fenêtre fixe à 600~s produit un cycle propre ON/OFF de 10~min. La fenêtre glissante actuelle et la version symétrique produisent des cycles d'environ 8,5~min, avec un léger décalage de phase. La fenêtre exponentielle espace les impulsions, tandis que delta-sigma à 180~s et surtout 60~s multiplient les créneaux courts.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/pwm_fig4_chronogram.png}
+  \caption{Chronogrammes de chauffe sur une heure en régime établi pour six stratégies.}
+  \label{fig:chrono}
+\end{figure}
+
+\subsection{Précision du duty délivré et anomalie de la fenêtre glissante}
+
+Le tableau~\ref{tab:duty} et la figure~\ref{fig:duty} mesurent le duty réellement délivré en boucle ouverte. La fenêtre fixe est exacte entre 10 et 90~\% pour $P=600$~s, avec une bande morte sous 10~\% et un écrêtage au-dessus de 90~\% imposés par le minimum de 60~s. Pour $P=900$~s, la plage exacte est 6,7 à 93,3~\%.
+
+La fenêtre glissante actuelle sous-livre systématiquement le duty : 0,458 au lieu de 0,500, 0,756 au lieu de 0,800, 0,893 au lieu de 0,950 et 0,939 au lieu de 1,000. Le seuil d'allumage à 60~s de déficit et l'extinction à déficit nul créent un biais négatif. À 100~\% de demande, l'ordonnanceur éteint encore le radiateur pendant au moins 60~s toutes les 15~min, ce qui plafonne la puissance moyenne à 93,75~\% environ. En boucle fermée, l'intégrateur du PID compense ce biais tant que la commande ne sature pas, mais la dynamique réelle est distordue et la réserve de puissance maximale est perdue.
+
+La version symétrique à bande 30~s supprime l'extinction artificielle à 100~\% et réduit le biais à environ $\pm2$~\% sur la plage utile. Avec une bande de 15~s, le biais tombe à environ $\pm1$~\% au prix de 22,6 commutations/h. La fenêtre exponentielle à bande 0,15 présente une bande morte sous 15~\% de duty et un écrêtage à 1 dès 90~\%, ce qui la disqualifie en l'état. La modulation delta-sigma est exacte sur toute la plage, y compris à 5~\%, mais son coût de commutation est élevé.
+
+\begin{table}[H]
+  \centering
+  \caption{Duty effectivement délivré en boucle ouverte pour différentes consignes. La fenêtre fixe écrête les faibles et fortes demandes.}
+  \label{tab:duty}
+  \scriptsize
+  \begin{tabular}{lcccccc}
+    \toprule
+    Commande & 0,10 & 0,20 & 0,50 & 0,80 & 0,95 & 1,00 \\
+    \midrule
+    Fixe 600~s & 0,100 & 0,200 & 0,500 & 0,800 & 1,000 & 1,000 \\
+    Glissante actuelle 900~s & 0,092 & 0,183 & 0,458 & 0,756 & 0,893 & 0,939 \\
+    Glissante symétrique 900~s, $b_t=30$~s & 0,122 & 0,214 & 0,489 & 0,786 & 1,000 & 1,000 \\
+    Glissante symétrique 900~s, $b_t=15$~s & 0,117 & 0,217 & 0,504 & 0,783 & 1,000 & 1,000 \\
+    Exponentielle 600~s, $b_u=0{,}15$ & 0,000 & 0,152 & 0,494 & 0,831 & 1,000 & 1,000 \\
+    Delta-sigma 60~s & 0,100 & 0,200 & 0,500 & 0,800 & 0,950 & 1,000 \\
+    Delta-sigma 180~s & 0,100 & 0,200 & 0,500 & 0,800 & 0,950 & 1,000 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.82\linewidth]{figures/pwm_fig3_duty.png}
+  \caption{Erreur du duty délivré par rapport à la consigne en boucle ouverte. La zone grisée correspond à $\pm3{,}4~\%$.}
+  \label{fig:duty}
+\end{figure}
+
+\subsection{Robustesse, modèles de validation et bruit du DHT11}
+
+Le tableau~\ref{tab:models} montre que les conclusions restent valables sur les modèles d'ordre 2 et 3. Les fenêtres 10 et 15~min restent sous 4~\% de dépassement et autour de 45--47~$^\circ$C$\cdot$min d'IAE sur le modèle d'ordre 2. L'hystérésis conserve un dépassement supérieur à 20~\% et une ondulation supérieure à 0,4~$^\circ$C sur les trois modèles.
+
+\begin{table}[H]
+  \centering
+  \caption{Dépassement (\%), temps d'établissement (min) et IAE ($^\circ$C$\cdot$min) sur le modèle FOPDT M1, le modèle d'ordre 2 M2 et le modèle d'ordre 3 M3.}
+  \label{tab:models}
+  \scriptsize
+  \begin{tabular}{lccc}
+    \toprule
+    Stratégie & M1 & M2 & M3 \\
+    \midrule
+    Continue idéale & 0,0 / 82,9 / 36,0 & 0,0 / 77,4 / 37,0 & 0,0 / 73,5 / 37,3 \\
+    Fixe 600~s & 3,6 / 112,5 / 52,7 & 1,0 / 59,7 / 44,7 & 0,5 / 57,9 / 43,4 \\
+    Glissante actuelle 900~s & 3,1 / 102,4 / 54,9 & 0,6 / 85,6 / 47,2 & 0,4 / 85,0 / 45,8 \\
+    Glissante symétrique 900~s, $b_t=30$~s & 3,2 / 103,7 / 52,9 & 0,7 / 86,5 / 45,0 & 0,6 / 80,5 / 43,9 \\
+    Exponentielle 600~s & 3,9 / 100,4 / 55,2 & 1,3 / 85,8 / 47,0 & 0,8 / 85,1 / 45,0 \\
+    Delta-sigma 180~s & 5,3 / 93,2 / 55,1 & 2,1 / 85,4 / 50,3 & 1,8 / 80,2 / 49,6 \\
+    Delta-sigma 60~s & 1,6 / 94,0 / 47,8 & 0,4 / 76,2 / 44,8 & 0,3 / 74,0 / 44,2 \\
+    Hystérésis 0,2~$^\circ$C & 24,2 / 720,0 / 113,9 & 20,7 / 714,4 / 112,3 & 20,2 / 720,0 / 112,9 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Le tableau~\ref{tab:robust} regroupe les six variations de $\pm30~\%$ sur $K$, $\tau$ et $\theta$ ainsi que les modèles M2 et M3, soit neuf cas par stratégie. La fenêtre glissante symétrique à $b_t=30$~s améliore le temps d'établissement maximal de 143,8 à 137,4~min et l'IAE maximale de 70,1 à 68,0~$^\circ$C$\cdot$min par rapport à la fenêtre glissante actuelle, pour le même dépassement maximal de 6,4~\% et la même ondulation maximale de 0,128~$^\circ$C. La fenêtre fixe à 600~s reste compétitive en IAE maximale, 64,7~$^\circ$C$\cdot$min, mais son établissement maximal atteint 172,1~min. La fenêtre exponentielle à $\tau_e=900$~s échoue sur un cas de robustesse avec un établissement non atteint dans la fenêtre de 12~h. La modulation delta-sigma à 180~s majore le dépassement à 8,2~\% et l'ondulation à 0,175~$^\circ$C. L'hystérésis reste inacceptable avec 33,7~\% de dépassement et 0,596~$^\circ$C d'ondulation.
+
+\begin{table}[H]
+  \centering
+  \caption{Robustesse sur neuf cas : modèle FOPDT nominal, modèles M2 et M3, et six variations de $\pm30~\%$ sur $K$, $\tau$ et $\theta$.}
+  \label{tab:robust}
+  \scriptsize
+  \begin{tabular}{lccccc}
+    \toprule
+    Stratégie & Dépass. max. (\%) & $t_s$ max. (min) & IAE max. & Ondul. max. ($^\circ$C) & Valeur finale \\
+    \midrule
+    Fixe 300~s & 2,59 & 147,0 & 62,4 & 0,054 & 0,9997--1,0000 \\
+    Fixe 600~s & 5,18 & 172,1 & 64,7 & 0,105 & 0,9999--1,0001 \\
+    Fixe 900~s & 12,15 & 222,4 & 65,7 & 0,157 & 0,9998--1,0003 \\
+    Glissante actuelle 900~s & 6,41 & 143,8 & 70,1 & 0,128 & 0,9985--1,0012 \\
+    Glissante symétrique 900~s, $b_t=30$~s & 6,41 & 137,4 & 68,0 & 0,128 & 0,9998--1,0011 \\
+    Glissante symétrique 900~s, $b_t=15$~s & 6,33 & 132,2 & 64,5 & 0,125 & 0,9975--1,0004 \\
+    Exponentielle 600~s & 6,35 & 146,1 & 66,2 & 0,127 & 0,9985--1,0021 \\
+    Expo. 900~s, $b_u=0{,}10$ & 13,56 & 720,0 & 81,1 & 0,273 & 0,9967--1,0046 \\
+    Delta-sigma 180~s & 8,23 & 198,2 & 68,0 & 0,175 & 0,9935--1,0038 \\
+    Hystérésis 0,2~$^\circ$C & 33,72 & 720,0 & 130,1 & 0,596 & 0,9360--1,0398 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Le tableau~\ref{tab:noise} évalue la chaîne de mesure réelle. Avec le DHT11 quantifié à 0,1~$^\circ$C et la médiane sur trois lectures, la fenêtre glissante actuelle a un établissement de 103,0~min mais 22,1 commutations/h, contre 15,9 pour la version symétrique et 11,6 pour la fenêtre fixe à 600~s. Avec un bruit additif de 0,05~$^\circ$C, la fenêtre glissante actuelle et la version symétrique gardent un établissement proche de 100--108~min, avec une ondulation de 0,076 à 0,085~$^\circ$C. La fenêtre fixe à 600~s reste stable en commutations mais son établissement s'allonge à 128,5--132,5~min. La fenêtre fixe à 900~s souffre fortement de la quantification, avec un établissement supérieur à 237~min et 306~min en moyenne bruitée. La fenêtre exponentielle conserve un faible nombre de commutations, 9,8 à 11,5/h, mais avec une ondulation de 0,09 à 0,11~$^\circ$C et les défauts de couverture déjà cités. La modulation delta-sigma à 60~s reste performante mais avec 55 commutations/h.
+
+\begin{table}[H]
+  \centering
+  \caption{Effet de la chaîne DHT11 réelle. Mesure quantifiée à 0,1~$^\circ$C avec médiane de 3 lectures toutes les 12~s, puis bruit additif de 0,05~$^\circ$C moyenné sur cinq tirages. Format : $t_s$ (min) / IAE ($^\circ$C$\cdot$min) / ondulation ($^\circ$C) / commutations par heure.}
+  \label{tab:noise}
+  \scriptsize
+  \begin{tabular}{lcc}
+    \toprule
+    Stratégie & DHT11 quantifié et filtré & DHT11 bruité, moyenne de 5 tirages \\
+    \midrule
+    Fixe 600~s & 132,5 / 56,5 / 0,076 / 11,6 & 128,5 / 55,9 / 0,119 / 11,6 \\
+    Fixe 900~s & 237,7 / 58,5 / 0,135 / 7,8 & 306,4 / 61,2 / 0,176 / 7,7 \\
+    Glissante actuelle 900~s & 103,0 / 61,8 / 0,046 / 22,1 & 107,6 / 55,2 / 0,076 / 29,0 \\
+    Glissante symétrique 900~s, $b_t=30$~s & 105,6 / 58,4 / 0,068 / 15,9 & 101,4 / 53,2 / 0,085 / 29,5 \\
+    Glissante symétrique 900~s, $b_t=15$~s & 97,7 / 60,8 / 0,037 / 43,7 & 96,6 / 50,6 / 0,048 / 46,2 \\
+    Exponentielle 600~s & 106,8 / 58,8 / 0,091 / 9,8 & 111,0 / 57,5 / 0,114 / 11,5 \\
+    Exponentielle 900~s & 115,1 / 58,5 / 0,089 / 9,8 & 115,6 / 57,6 / 0,107 / 12,5 \\
+    Delta-sigma 60~s & 97,0 / 66,7 / 0,031 / 55,5 & 97,9 / 50,6 / 0,040 / 55,2 \\
+    Delta-sigma 180~s & 120,1 / 56,1 / 0,086 / 18,4 & 126,6 / 57,5 / 0,100 / 18,1 \\
+    Hystérésis 0,2~$^\circ$C & 713,4 / 101,4 / 0,411 / 1,9 & 713,0 / 91,7 / 0,393 / 2,7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Une perturbation de charge de $-0{,}2~^\circ$C appliquée pendant quatre phases différentes de la période confirme l'avantage des fenêtres continues. La fenêtre fixe à 900~s met 36,0 à 46,2~min à revenir à $\pm0{,}1~^\circ$C selon la phase, avec une IAE de 10,7 à 13,0~$^\circ$C$\cdot$min. La fenêtre fixe à 600~s reste entre 36,5 et 42,8~min avec 9,4 à 10,4~$^\circ$C$\cdot$min. La fenêtre glissante actuelle récupère en 30,5 à 44,5~min avec 8,6 à 9,0~$^\circ$C$\cdot$min et la version symétrique en 31,0 à 42,5~min avec 8,8 à 9,1~$^\circ$C$\cdot$min. La fenêtre exponentielle obtient une IAE comparable, 8,2 à 8,5~$^\circ$C$\cdot$min, mais avec la bande morte à faible duty.
+
+\subsection{Validation expérimentale disponible}
+
+Les essais matériels déjà réalisés sur la Raspberry Pi valident la chaîne d'ordonnancement pour les deux fenêtres. À faible duty, une consigne de 12,16~\% a produit une impulsion mesurée de 109~s pour une cible de 108,0~s en fenêtre fixe de 15~min et de 109,5~s en fenêtre glissante, avec retour du radiateur à l'arrêt confirmé \cite{rapportpid}. Les relevés horodatés récents montrent des impulsions de 61~s et 73~s à faible demande, ainsi que des impulsions longues d'environ 489~s à demande moyenne, conformes aux durées programmées. Les événements RF enregistrés montrent deux à trois renvois rapides après chaque commutation, ce qui valide l'ordre de grandeur de l'estimation du trafic RF du tableau~\ref{tab:arch}.
+
+En revanche, aucun essai matériel long n'a encore été conduit avec la fenêtre symétrique proposée, qui n'est pas implémentée dans le service. Les tests de la section suivante doivent être réalisés avant un déploiement. Les essais existants confirment toutefois que le débit RF est un facteur limitant : chaque commutation supplémentaire se traduit par plusieurs trames et une probabilité accrue de renvoi ou de perte de synchronisation.
+
+\section{Discussion et solution recommandée}
+
+\subsection{Le duty cycle reste-t-il la meilleure solution~?}
+
+Oui, pour un actionneur tout-ou-rien de forte inertie et une liaison RF limitée, le duty cycle PID reste la meilleure architecture. Les résultats montrent une hiérarchie nette. La sortie continue idéale donne l'IAE de référence 36,0~$^\circ$C$\cdot$min et un établissement en 83~min. Les fenêtres 10 et 15~min s'en approchent avec un dépassement inférieur à 4~\% et une ondulation inférieure à la résolution du DHT11. À l'opposé, les régulations tout-ou-rien directes, hystérésis ou seuil sur le PID, produisent 0,4 à 1,2~$^\circ$C d'ondulation et ne rejoignent pas la bande $\pm0{,}1~^\circ$C. Elles sont adaptées à un chauffage de confort sans exigence de précision, pas à la régulation fine visée ici.
+
+Les alternatives qui améliorent l'échantillonnage temporel, delta-sigma et fenêtre glissante symétrique, restent des duty cycles. La modulation delta-sigma à 60~s obtient le meilleur compromis dynamique hors idéal, mais elle exige 56 commutations par heure et environ 237 émissions RF par heure, contre 14 et 69 pour la fenêtre glissante actuelle. Sur une liaison 433~MHz déjà faible, ce surcoût RF et la fatigue de la prise rendent cette solution déraisonnable sans nécessité de précision millidegré. Le quantum de 180~s réduit les commutations à 18,3/h pour une prestation proche de la fenêtre 15~min, sans gain franc. La fenêtre exponentielle à 600~s réduit les commutations à 10,8/h, mais sa bande morte sous 15~\% et son écrêtage au-dessus de 90~\% la rendent inutilisable sans refonte. La fenêtre fixe à 600~s est une solution simple et performante en simulation idéale, avec seulement 11,6 commutations/h, mais elle est plus sensible à la phase de la perturbation et la quantification DHT11 allonge son établissement à 132~min. La fenêtre glissante à 900~s reste le meilleur compromis entre réactivité, robustesse, ondulation et couverture de la plage de duty.
+
+\subsection{Solution retenue : fenêtre glissante symétrique sur 15 minutes}
+
+La solution recommandée est de conserver le PID à duty cycle, la période de 15~min, les gains actuels et le minimum d'impulsion de 60~s, mais de remplacer l'ordonnanceur glissant asymétrique par l'ordonnanceur glissant symétrique défini par l'équation~\eqref{eq:sym}, avec une bande $b_t=30$~s égal à la moitié de l'impulsion minimale. Cette bande apporte le meilleur compromis entre précision du duty et nombre de commutations.
+
+Gains attendus par rapport à la fenêtre glissante actuelle :
+\begin{itemize}\setlength{\itemsep}{1pt}
+  \item suppression de la bande morte et du plafond à 93,9~\% : le radiateur peut rester allumé en continu à 100~\% et le biais de duty passe d'environ 4--6~\% à environ $\pm2$~\%.
+  \item IAE nominale réduite de 54,9 à 52,9~$^\circ$C$\cdot$min, avec un temps de montée réduit de 72,8 à 60,8~min pour 14,2 commutations/h identiques.
+  \item sur la mesure DHT11 quantifiée avec médiane, IAE réduite de 61,8 à 58,4~$^\circ$C$\cdot$min et commutations réduites de 22,1 à 15,9/h, avec un établissement de 105,6~min contre 103,0~min.
+  \item sur les neuf cas de robustesse, temps d'établissement maximal réduit de 143,8 à 137,4~min et IAE maximale de 70,1 à 68,0~$^\circ$C$\cdot$min, à dépassement et ondulation maximaux identiques.
+  \item comportement indépendant de la phase de perturbation, comme la fenêtre glissante actuelle, avec une IAE de 8,8 à 9,1~$^\circ$C$\cdot$min après une baisse de charge de 0,2~$^\circ$C.
+\end{itemize}
+
+La mise en œuvre consiste à remplacer les seuils asymétriques de \texttt{SlidingWindowPwmScheduler} par les deux seuils symétriques $\pm b_t$, avec $b_t$ configurable et par défaut 30~s, et à ajouter la saturation haute qui porte la cible à $P$ lorsque $P-uP$ est inférieur au temps d'extinction minimal. Les tests unitaires doivent couvrir les duties constants de 5 à 100~\%, vérifier qu'aucune interpolation de moyenne ne dérive et contrôler la continuité à 100~\%. Un essai matériel de 48~h avec consignes à faible et forte demande, puis mesure des durées d'impulsion et du nombre d'événements RF, validera le gain avant mise en production.
+
+\subsection{Limites}
+
+L'étude repose sur un modèle linéaire identifié sur une fenêtre de deux heures. Les non-linéarités de pertes thermiques, la stratification de l'huile et le vieillissement du capteur ne sont pas modélisés. Le bruit DHT11 est représenté par une quantification à 0,1~$^\circ$C et une médiane de trois lectures, avec un bruit additif gaussien de 0,05~$^\circ$C, sans dérive lente. La fatigue mécanique de la prise et la probabilité de perte d'une trame ne sont pas simulées, seulement approximées par le nombre d'émissions RF. Enfin, la fenêtre symétrique n'a pas encore été testée sur le matériel réel. Ces limites ne remettent pas en cause le classement des architectures, mais elles imposent une validation de terrain avant de modifier le service.
+
+\section{Conclusion}
+
+Le duty cycle PID reste la meilleure solution pour convertir une commande continue en ordres tout-ou-rien sur ce radiateur à forte inertie. La période de 15~min est confirmée par les calculs de marge de stabilité et d'ondulation ainsi que par les simulations de 5~min à 2~h. Les fenêtres plus courtes multiplient les commutations RF, les fenêtres d'une heure dégradent le dépassement et l'ondulation, la modulation delta-sigma améliore la finesse au prix d'un trafic RF excessif, la fenêtre exponentielle souffre de bandes mortes et l'hystérésis reste trop oscillante. La solution concrète recommandée est une fenêtre glissante à seuils symétriques de $\pm30$~s sur 15~min, qui corrige le biais et le plafond de puissance de l'ordonnanceur actuel tout en améliorant l'IAE et la robustesse sans augmenter le nombre nominal de commutations.
+
+\begin{thebibliography}{9}
+\small
+\setlength{\itemsep}{0pt}
+\setlength{\parsep}{0pt}
+\bibitem{rapportpid} Projet Radiateur, \emph{Identification, synthèse et validation d'une régulation PID pour un radiateur électrique à huile}, rapport interne, \texttt{docs/report/rapport\_pid.pdf}, 20 décembre 2026.
+\bibitem{astrom} K.~J. Åström et T.~Hägglund, \emph{Advanced PID Control}, ISA, 2006.
+\bibitem{seborg} D.~E. Seborg, T.~F. Edgar, D.~A. Mellichamp et F.~J. Doyle, \emph{Process Dynamics and Control}, 4\textsuperscript{e} éd., Wiley, 2016.
+\bibitem{eurotherm} Eurotherm by Watlow, \emph{Principles of PID Control and Tuning}, \url{https://www.eurotherm.com/temperature-control/principles-of-pid-control-and-tuning/}, consulté le 20 décembre 2026.
+\bibitem{suzuki2016} D.~Suzuki et A.~Yoneya, ``Zero-cross switching control of halogen lamp heater with delta-sigma modulator'', \emph{IECON 2016}, p.~377--381, DOI 10.1109/IECON.2016.7793440.
+\bibitem{yoneya2011} A.~Yoneya, ``Rapid zero-cross switch control of AC resistive load with deep delta-sigma modulator'', \emph{IECON 2011}, p.~699--703, DOI 10.1109/IECON.2011.6119395.
+\bibitem{yoneya2010} A.~Yoneya, ``Zero-cross switch control of AC resistive load with multi-cycle period delta-sigma modulator'', \emph{IECON 2010}, p.~1209--1213, DOI 10.1109/IECON.2010.5675541.
+\bibitem{yoneya2010pdm} A.~Yoneya, ``Pulse density modulation using pulse pattern approach for zero-cross switch control'', \emph{ICIT 2010}, p.~274--278, DOI 10.1109/ICIT.2010.5472692.
+\end{thebibliography}
+
+\end{document}
