@@ -77,3 +77,7 @@ Après le test, la consigne a été remise à 19 °C, le radiateur est resté é
 - Décision PID : les anciens gains Kp 0,4 / Ki 0,003 sous-chauffaient. Nouveaux réglages retenus : **Kp 0,8 / Ki 0,004/min / Kd 0**, période 15 min, fenêtre glissante, PID activé.
 - Test réel du nouveau PID le 20/12 : échelon temporaire de consigne à 20,2 °C → duty 0,24, impulsion ON mesurée 220 s pour 216 s prévus, coupure propre, puis retour à la consigne 19,5 °C avec radiateur maintenu OFF. Conforme, aucun incident.
 - Réglages locaux figés : présent 19,5 °C, absent 15 °C, sommeil 18,5 °C (00:30–09:30), PID Kp 0,8/Ki 0,004/Kd 0, période 15 min, fenêtre glissante.
+
+## Identification formelle et synthèse PID (2026-12-20)
+
+Un essai dédié après déplacement du capteur (1 h ON à 100 %, 1 h OFF) a permis d'ajuster des modèles d'ordre 1, 2 et 3 avec retard. Le FOPDT retenu donne K = 1,974 °C, τ = 68,0 min, θ = 12,0 min, avec un RMSE de 0,054 °C (sous la résolution du DHT11) ; les ordres 2 et 3 n'apportent pas d'amélioration significative. La synthèse SIMC (τc = 24 min) fournit les gains calculés **Kp = 0,957, Ki = 0,0141 min⁻¹, Kd = 0**, période 15 min, fenêtre glissante. En simulation, ce réglage porte le temps d'établissement de 506 min (ancien réglage empirique) à 104 min, avec un dépassement de 3,2 %, une marge de phase de 70,9° et une marge de gain de 13,4 dB. Le test embarqué du 20/12 à 14:17:48 a confirmé le duty calculé (0,1914 pour une erreur de 0,2 °C) et la chaîne PID–PWM–RF ; les gains sont actifs sur la Pi. Rapport détaillé : `docs/report/rapport_pid.pdf`.
