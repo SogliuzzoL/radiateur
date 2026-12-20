@@ -22,6 +22,8 @@ def test_index_static_status_and_health(make_engine, clock):
     response = client.get("/")
     assert response.status_code == 200
     assert "Radiateur" in response.text
+    assert 'data-hours="0.5">30 min<' in response.text
+    assert 'data-hours="1">1 h<' in response.text
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/style.css").status_code == 200
 
@@ -110,10 +112,19 @@ def test_history_and_events_endpoints(make_engine, clock):
     engine.record_measurement(clock.now)
     history = client.get("/api/history?hours=24")
     assert history.status_code == 200
+    assert history.json()["hours"] == 24.0
     measurements = history.json()["measurements"]
     assert len(measurements) == 1
     assert measurements[0]["temperature"] == 20.0
     assert measurements[0]["humidity"] == 50.0
+    half_hour = client.get("/api/history?hours=0.5")
+    assert half_hour.status_code == 200
+    assert half_hour.json()["hours"] == 0.5
+    assert len(half_hour.json()["measurements"]) == 1
+    one_hour = client.get("/api/history?hours=1")
+    assert one_hour.status_code == 200
+    assert one_hour.json()["hours"] == 1.0
+    assert client.get("/api/history?hours=0.4").status_code == 422
     assert client.get("/api/history?hours=0").status_code == 422
     assert client.get("/api/history?hours=99999").status_code == 422
 
@@ -123,6 +134,18 @@ def test_history_and_events_endpoints(make_engine, clock):
     assert "startup_off" in types
     assert "heater_on" in types
     assert client.get("/api/events?limit=0").status_code == 422
+
+
+def test_history_30min_filters_older_measurements(make_engine, clock):
+    client, engine, _, _, _ = build_client(make_engine, clock)
+    engine.record_measurement(clock.now)
+    clock.advance(40 * 60)
+    engine.record_measurement(clock.now)
+    half_hour = client.get("/api/history?hours=0.5").json()["measurements"]
+    assert len(half_hour) == 1
+    assert half_hour[0]["ts"] == clock.now.isoformat(timespec="seconds")
+    one_hour = client.get("/api/history?hours=1").json()["measurements"]
+    assert len(one_hour) == 2
 
 
 def test_control_endpoint_switches_to_pid(make_engine, clock):
