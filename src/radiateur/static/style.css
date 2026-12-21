@@ -265,6 +265,78 @@ h2 {
   gap: 10px;
 }
 
+.state-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-left: 5px solid var(--muted);
+}
+
+.state-card.state-heat { border-left-color: var(--danger); }
+.state-card.state-off { border-left-color: var(--ok); }
+.state-card.state-wait,
+.state-card.state-warn { border-left-color: var(--warn); }
+
+.state-led {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+  box-shadow: 0 0 0 5px var(--card-soft);
+}
+
+.state-card.state-heat .state-led { background: var(--danger); }
+.state-card.state-off .state-led { background: var(--ok); }
+.state-card.state-wait .state-led { background: var(--warn); }
+
+.state-copy {
+  flex: 1;
+  min-width: 240px;
+}
+
+.state-eyebrow {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.state-copy h2 {
+  margin: 2px 0 4px;
+  font-size: 1.12rem;
+}
+
+.state-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  max-width: 72ch;
+}
+
+.state-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 44%;
+}
+
+.state-tag {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--card-soft);
+  color: var(--muted);
+  text-align: right;
+}
+
 .alert {
   border-radius: 12px;
   padding: 12px 14px;
@@ -529,7 +601,7 @@ select:focus {
 
 .pid-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 8px;
 }
@@ -548,6 +620,34 @@ select:focus {
   color: var(--text);
   font-size: 0.88rem;
   margin-top: 2px;
+}
+
+.setting-summary {
+  font-size: 0.86rem;
+  color: var(--muted);
+  background: var(--card-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  line-height: 1.45;
+}
+
+.advanced {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.advanced summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.advanced[open] summary {
+  margin-bottom: 12px;
 }
 
 .help {
@@ -675,5 +775,12 @@ select:focus {
   }
   .pid-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .state-tags {
+    align-items: flex-start;
+    max-width: 100%;
+  }
+  .state-tag {
+    text-align: left;
   }
 }

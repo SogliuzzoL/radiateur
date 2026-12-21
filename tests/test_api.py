@@ -26,6 +26,9 @@ def test_index_static_status_and_health(make_engine, clock):
     assert 'data-hours="1">1 h<' in response.text
     assert 'data-hours="3">3 h<' in response.text
     assert 'data-hours="6">6 h<' in response.text
+    assert 'id="state-card"' in response.text
+    assert 'id="pid-settings"' in response.text
+    assert 'id="model-supervision"' in response.text
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/style.css").status_code == 200
 

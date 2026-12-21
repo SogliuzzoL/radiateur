@@ -4,6 +4,18 @@ Tous les changements notables de ce projet sont documentés dans ce fichier.
 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Added
+
+- Bandeau d'état actuel en langage clair expliquant la chauffe, la pause PWM ou l'arrêt du radiateur.
+- Badges séparés pour le statut RF et la prédiction du modèle thermique.
+
+### Changed
+
+- Réglages PID et PWM repliés par défaut derrière « Modifier les réglages ».
+- Tableau de bord allégé : statistiques PID simplifiées et renvois RF rapides masqués de la liste des événements.
+
 ## [0.8.1] - 2026-12-21
 
 ### Fixed
