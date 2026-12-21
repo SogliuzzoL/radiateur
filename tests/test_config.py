@@ -11,6 +11,7 @@ from radiateur.config import (
     PresenceConfig,
     RfConfig,
     SleepSlot,
+    ThermalModelConfig,
     ThermostatConfig,
     load_config,
 )
@@ -60,6 +61,19 @@ def test_pid_sliding_band_default_and_bounds():
         PidConfig(sliding_band_s=4)
     with pytest.raises(ValidationError):
         PidConfig(sliding_band_s=121)
+
+
+def test_thermal_model_config_defaults_and_bounds():
+    thermal = ThermalModelConfig()
+    assert thermal.enabled is True
+    assert thermal.gain_c == pytest.approx(1.974)
+    assert thermal.tau_s == pytest.approx(4080.0)
+    assert thermal.delay_s == pytest.approx(720.0)
+    assert thermal.false_off_delta_c == pytest.approx(0.3)
+    with pytest.raises(ValidationError):
+        ThermalModelConfig(tau_s=0)
+    with pytest.raises(ValidationError):
+        ThermalModelConfig(false_off_delta_c=0.05)
 
 
 def test_load_config_from_toml(tmp_path: Path):

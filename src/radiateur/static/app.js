@@ -140,7 +140,8 @@ function renderStatus(status) {
     else if (rf.confirmed === false) state = "en attente de confirmation";
     else state = "en cours de vérification";
     const retries = rf.retry_count ? ` · renvoyé ${rf.retry_count} fois` : "";
-    rfText = `Signal RF ${cmd} : ${state}${delta}${retries}`;
+    const modelNote = rf.model_false_off_detected ? " · faux positif OFF détecté" : "";
+    rfText = `Signal RF ${cmd} : ${state}${delta}${retries}${modelNote}`;
   }
   $("rf-supervision").textContent = rfText;
   $("last-reading").textContent = status.last_valid_reading_at
