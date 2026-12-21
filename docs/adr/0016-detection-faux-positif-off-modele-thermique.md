@@ -12,11 +12,11 @@ Le 21 décembre 2026, la prise RF est restée allumée après un ordre OFF alors
 
 Compléter la supervision OFF par une prédiction thermique fondée sur le modèle d'ordre 1 :
 
-- au moment d'un ordre OFF, le service relit les mesures récentes (6 h) et rejoue le modèle FOPDT sur l'historique logique de chauffe ;
-- la température de base est recalée sur la mesure courante pour absorber les écarts de saison ou de pièce ;
-- le modèle prédit la variation attendue après l'arrêt, y compris la queue thermique liée au retard et à l'inertie ;
-- si la température mesurée dépasse la prédiction de plus de `false_off_delta_c` (0,3 °C par défaut) après le retard, la confirmation OFF est déclarée faux positif, la trame OFF est renvoyée immédiatement et la vérification redémarre ;
-- les paramètres du modèle sont configurables dans la section `[thermal]` de la configuration locale ;
+- au moment d'un ordre OFF, le service relit les mesures récentes (6 h) et rejoue le modèle FOPDT sur l'historique logique de chauffe.
+- la température de base est recalée sur la mesure courante pour absorber les écarts de saison ou de pièce.
+- le modèle prédit la variation attendue après l'arrêt, y compris la queue thermique liée au retard et à l'inertie.
+- si la température mesurée dépasse la prédiction de plus de `false_off_delta_c` (0,3 °C par défaut) après le retard, la confirmation OFF est déclarée faux positif, la trame OFF est renvoyée immédiatement et la vérification redémarre.
+- les paramètres du modèle sont configurables dans la section `[thermal]` de la configuration locale.
 - l'état `model_expected_delta_c`, `model_residual_c` et `model_false_off_detected` est exposé dans `/api/status` et affiché dans l'interface.
 
 La supervision ON existante et les sécurités du thermostat ne changent pas.
