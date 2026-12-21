@@ -4,6 +4,13 @@ Tous les changements notables de ce projet sont documentés dans ce fichier.
 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
 
+## [0.8.1] - 2026-12-21
+
+### Fixed
+
+- Détection des faux positifs de confirmation RF OFF par modèle thermique FOPDT : renvoi immédiat de la trame OFF lorsque la température dépasse la baisse prédite de plus de 0,3 °C.
+- Exposition de la prédiction et du résidu thermique dans `/api/status` et l'interface.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added
