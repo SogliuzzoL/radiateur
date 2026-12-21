@@ -4,6 +4,12 @@ Tous les changements notables de ce projet sont documentés dans ce fichier.
 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
 
+## [0.9.1] - 2026-12-21
+
+### Fixed
+
+- En-têtes `Cache-Control: no-store` sur l'interface et les fichiers statiques pour éviter qu'un ancien HTML soit associé au nouveau JavaScript après mise à jour.
+
 ## [0.9.0] - 2026-12-21
 
 ### Added

@@ -22,6 +22,7 @@ def test_index_static_status_and_health(make_engine, clock):
     response = client.get("/")
     assert response.status_code == 200
     assert "Radiateur" in response.text
+    assert "no-store" in response.headers["cache-control"]
     assert 'data-hours="0.5">30 min<' in response.text
     assert 'data-hours="1">1 h<' in response.text
     assert 'data-hours="3">3 h<' in response.text
@@ -30,7 +31,9 @@ def test_index_static_status_and_health(make_engine, clock):
     assert 'id="pid-settings"' in response.text
     assert 'id="model-supervision"' in response.text
     assert client.get("/static/app.js").status_code == 200
+    assert "no-store" in client.get("/static/app.js").headers["cache-control"]
     assert client.get("/static/style.css").status_code == 200
+    assert "no-store" in client.get("/static/style.css").headers["cache-control"]
 
     status = client.get("/api/status").json()
     assert status["temperature"] == 20.0
