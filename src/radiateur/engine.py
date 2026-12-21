@@ -17,6 +17,11 @@ from .presence import PresenceDetector
 from .rf import RfTransmitter
 from .sensor import ReadingSmoother, Sensor
 from .storage import Storage, isoformat_seconds
+from .thermal import (
+    FirstOrderThermalParams,
+    OffModelPrediction,
+    predict_off_response,
+)
 
 logger = logging.getLogger("radiateur.engine")
 SETTINGS_KEY = "runtime_settings_v1"
@@ -174,6 +179,10 @@ class ThermostatEngine:
         self._rf_last_retry_at: datetime | None = None
         self._rf_last_tx_at: datetime | None = None
         self._rf_fast_retry_count = 0
+        self._rf_off_prediction: OffModelPrediction | None = None
+        self._rf_model_expected_delta: float | None = None
+        self._rf_model_residual: float | None = None
+        self._rf_model_false_off = False
         self._settings = self._load_settings()
         self._pid = PidController(
             kp=self._settings.pid_kp,
@@ -300,6 +309,57 @@ class ThermostatEngine:
         return Mode.PRESENT, settings.present_setpoint_c
 
     # ------------------------------------------------------------------ control
+    def _reset_off_model(self) -> None:
+        self._rf_off_prediction = None
+        self._rf_model_expected_delta = None
+        self._rf_model_residual = None
+
+    def _start_off_model_check(self, now: datetime) -> None:
+        self._reset_off_model()
+        thermal = self.config.thermal
+        if not thermal.enabled or self._temperature is None:
+            return
+        since = now - timedelta(seconds=thermal.history_window_s)
+        rows = self._storage.measurements_since(since)
+        samples: list[tuple[datetime, float, bool]] = []
+        for row in rows:
+            temp = row["temperature"]
+            if temp is None:
+                continue
+            try:
+                moment = datetime.fromisoformat(row["ts"])
+            except ValueError:
+                continue
+            samples.append((moment, float(temp), bool(row["heater_on"])))
+        samples.append((now, self._temperature, self._heater_on))
+        params = FirstOrderThermalParams(
+            gain_c=thermal.gain_c,
+            tau_s=thermal.tau_s,
+            delay_s=thermal.delay_s,
+        )
+        prediction = predict_off_response(
+            samples,
+            t0=now,
+            current_temp_c=self._temperature,
+            params=params,
+            history_window_s=thermal.history_window_s,
+            horizon_s=max(3600.0, 4.0 * params.tau_s),
+        )
+        self._rf_off_prediction = prediction
+        if prediction is not None:
+            self._rf_model_expected_delta = prediction.expected_delta_at(0.0)
+            self._rf_model_residual = 0.0
+
+    def _update_off_model(self, now: datetime) -> None:
+        prediction = self._rf_off_prediction
+        if prediction is None or self._temperature is None:
+            return
+        elapsed = max(0.0, (now - prediction.t0).total_seconds())
+        expected = prediction.expected_delta_at(elapsed)
+        observed = self._temperature - prediction.baseline_temp_c
+        self._rf_model_expected_delta = round(expected, 2)
+        self._rf_model_residual = round(observed - expected, 2)
+
     def _begin_rf_supervision(self, command: str, now: datetime) -> None:
         self._rf_command = command
         self._rf_baseline_temperature = self._temperature
@@ -309,6 +369,10 @@ class ThermostatEngine:
         self._rf_last_retry_at = None
         self._rf_last_tx_at = now
         self._rf_fast_retry_count = 0
+        self._rf_model_false_off = False
+        self._reset_off_model()
+        if command == "off":
+            self._start_off_model_check(now)
 
     def _fast_retry(self, now: datetime, command: str, baseline: float, delta: float) -> bool:
         if self._rf_fast_retry_count >= self.config.rf.retry_count:
@@ -346,6 +410,40 @@ class ThermostatEngine:
         )
         return True
 
+    def _resend_off(
+        self,
+        now: datetime,
+        baseline: float,
+        delta: float,
+        message: str,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        try:
+            self._rf.send_off()
+        except Exception as exc:
+            logger.error("échec du renvoi RF OFF : %s", exc)
+            self._record_event(now, "rf_error", "Échec du renvoi RF OFF")
+            self._rf_command_sent_at = now
+            self._rf_last_tx_at = now
+            return
+        self._rf_retry_count += 1
+        self._rf_last_retry_at = now
+        self._rf_baseline_temperature = self._temperature
+        self._rf_command_sent_at = now
+        self._rf_last_tx_at = now
+        self._rf_confirmed = False
+        self._start_off_model_check(now)
+        data: dict[str, Any] = {
+            "command": "off",
+            "temperature": self._temperature,
+            "baseline_temperature": baseline,
+            "delta_c": delta,
+            "retry_count": self._rf_retry_count,
+        }
+        if extra:
+            data.update(extra)
+        self._record_event(now, "rf_retry", message, data)
+
     def _supervise_rf(self, now: datetime) -> None:
         if (
             self._rf_command is None
@@ -363,6 +461,10 @@ class ThermostatEngine:
         window_s = self.config.rf.confirmation_window_s
         threshold = self.config.rf.confirmation_delta_c
         elapsed = (now - self._rf_command_sent_at).total_seconds()
+        if self._rf_command == "off":
+            self._update_off_model(now)
+        else:
+            self._reset_off_model()
 
         refresh_s = self.config.rf.state_refresh_interval_s
         if (
@@ -431,49 +533,56 @@ class ThermostatEngine:
 
         if self._fast_retry(now, "off", baseline, delta):
             return
+        thermal = self.config.thermal
+        if (
+            thermal.enabled
+            and self._rf_off_prediction is not None
+            and self._rf_model_residual is not None
+            and elapsed >= thermal.delay_s
+            and self._rf_model_residual >= thermal.false_off_delta_c
+        ):
+            self._rf_model_false_off = True
+            expected = self._rf_model_expected_delta
+            residual = self._rf_model_residual
+            self._resend_off(
+                now,
+                baseline,
+                delta,
+                "Signal RF OFF renvoyé : hausse incompatible avec le modèle thermique",
+                {
+                    "reason": "thermal_model",
+                    "model_expected_delta_c": expected,
+                    "model_residual_c": residual,
+                },
+            )
+            return
         if elapsed < window_s:
             return
         if delta >= threshold:
-            try:
-                self._rf.send_off()
-            except Exception as exc:
-                logger.error("échec du renvoi RF OFF : %s", exc)
-                self._record_event(now, "rf_error", "Échec du renvoi RF OFF")
-                self._rf_command_sent_at = now
-                self._rf_last_tx_at = now
-                return
-            self._rf_retry_count += 1
-            self._rf_last_retry_at = now
-            self._rf_baseline_temperature = self._temperature
-            self._rf_command_sent_at = now
-            self._rf_last_tx_at = now
-            self._rf_confirmed = False
-            self._record_event(
+            self._resend_off(
                 now,
-                "rf_retry",
+                baseline,
+                delta,
                 "Signal RF OFF renvoyé : température en hausse malgré l'arrêt",
-                {
-                    "command": "off",
-                    "temperature": self._temperature,
-                    "baseline_temperature": baseline,
-                    "delta_c": delta,
-                    "retry_count": self._rf_retry_count,
-                },
             )
             return
         if not self._rf_confirmed:
             self._rf_confirmed = True
+            data: dict[str, Any] = {
+                "command": "off",
+                "temperature": self._temperature,
+                "baseline_temperature": baseline,
+                "delta_c": delta,
+                "retry_count": self._rf_retry_count,
+            }
+            if self._rf_model_residual is not None:
+                data["model_expected_delta_c"] = self._rf_model_expected_delta
+                data["model_residual_c"] = self._rf_model_residual
             self._record_event(
                 now,
                 "rf_confirmed",
                 f"Signal RF OFF confirmé (variation {delta:+.2f} °C)",
-                {
-                    "command": "off",
-                    "temperature": self._temperature,
-                    "baseline_temperature": baseline,
-                    "delta_c": delta,
-                    "retry_count": self._rf_retry_count,
-                },
+                data,
             )
 
     def _apply_heater(
@@ -825,6 +934,9 @@ class ThermostatEngine:
                     "last_retry_at": None
                     if self._rf_last_retry_at is None
                     else isoformat_seconds(self._rf_last_retry_at),
+                    "model_expected_delta_c": self._rf_model_expected_delta,
+                    "model_residual_c": self._rf_model_residual,
+                    "model_false_off_detected": self._rf_model_false_off,
                     "confirmation_window_s": self.config.rf.confirmation_window_s,
                     "confirmation_delta_c": self.config.rf.confirmation_delta_c,
                     "retry_interval_s": self.config.rf.retry_interval_s,

@@ -1,6 +1,6 @@
 # ADR-0011 : Superviser les commandes RF par l'évolution de la température
 
-- **Statut** : Accepté
+- **Statut** : Remplacée par ADR-0016
 - **Date** : 2026-12-17
 - **Décideurs** : SogliuzzoL
 

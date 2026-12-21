@@ -24,8 +24,9 @@ Ce dossier contient les décisions d'architecture du projet au format Architectu
 | [ADR-0008](0008-regulation-dht11-et-securite.md) | Régulation avec le DHT11 et règles de sécurité | Accepté | 2026-12-17 |
 | [ADR-0009](0009-radio-433-codesend.md) | Réutiliser l'émetteur RF 433 MHz existant | Accepté | 2026-12-17 |
 | [ADR-0010](0010-ui-locale-et-historique-sqlite.md) | Interface web locale et historique SQLite | Accepté | 2026-12-17 |
-| [ADR-0011](0011-supervision-rf-par-temperature.md) | Superviser les commandes RF par l'évolution de la température | Accepté | 2026-12-17 |
+| [ADR-0011](0011-supervision-rf-par-temperature.md) | Superviser les commandes RF par l'évolution de la température | Remplacée par ADR-0016 | 2026-12-17 |
 | [ADR-0012](0012-absence-par-defaut-et-surveillance-off-continue.md) | Absence par défaut au démarrage et surveillance continue du OFF | Accepté | 2026-12-17 |
 | [ADR-0013](0013-regulation-pid-duty-cycle.md) | Régulation PID à sortie en duty cycle (PWM lente) | Accepté | 2026-12-17 |
 | [ADR-0014](0014-fenetre-pwm-glissante.md) | Fenêtre PWM glissante en complément de la fenêtre fixe | Remplacée par ADR-0015 | 2026-12-17 |
 | [ADR-0015](0015-seuils-symetriques-pwm-glissante.md) | Seuils symétriques de la fenêtre PWM glissante | Accepté | 2026-12-20 |
+| [ADR-0016](0016-detection-faux-positif-off-modele-thermique.md) | Détection des faux positifs OFF par modèle thermique | Accepté | 2026-12-21 |

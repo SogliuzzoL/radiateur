@@ -42,6 +42,15 @@ max_heating_duration_s = 14400
 max_temperature_c = 28.0
 sleep_schedule = [{ start = "23:00", end = "07:00" }]
 
+[thermal]
+# Modele FOPDT identifie servant a detecter un faux positif de confirmation OFF.
+enabled = true
+gain_c = 1.974
+tau_s = 4080
+delay_s = 720
+false_off_delta_c = 0.3
+history_window_s = 21600
+
 [pid]
 # Sortie u(t) dans [0, 1] = fraction de temps de chauffe sur la periode.
 kp = 0.3

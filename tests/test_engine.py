@@ -279,6 +279,64 @@ def test_rf_supervision_off_confirms_when_temperature_falls(make_engine, clock, 
     assert supervision["temperature_delta_c"] == -1.0
 
 
+def _fill_heater_history(storage, now, minutes=120):
+    for minute in range(minutes, 0, -1):
+        moment = now - timedelta(minutes=minute)
+        storage.record_measurement(
+            moment,
+            temperature=20.0,
+            humidity=50.0,
+            mode="present",
+            setpoint=21.0,
+            heater_on=True,
+            sensor_ok=True,
+        )
+
+
+def test_thermal_model_detects_false_off_confirmation(make_engine, clock, config, storage):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    _fill_heater_history(storage, clock.now)
+    engine.set_vacation(True)
+    assert rf.commands[-1] == "off"
+    assert engine.status()["rf_supervision"]["model_residual_c"] is not None
+
+    commands_before = list(rf.commands)
+    sensor.reading = SensorReading(20.4, 50.0)
+    clock.advance(1300)
+    engine.tick(clock.now)
+    assert len(rf.commands) == len(commands_before) + 1
+    assert rf.commands[-1] == "off"
+    supervision = engine.status()["rf_supervision"]
+    assert supervision["retry_count"] == 1
+    assert supervision["confirmed"] is False
+    assert supervision["model_false_off_detected"] is True
+    retries = [event for event in engine.events(30) if event["type"] == "rf_retry"]
+    assert retries
+    assert retries[0]["data"]["reason"] == "thermal_model"
+
+
+def test_thermal_model_allows_normal_off_cooling(make_engine, clock, config, storage):
+    engine, sensor, rf, presence = make_engine(reading=SensorReading(20.0, 50.0))
+    engine.tick(clock.now)
+    clock.advance(1)
+    engine.tick(clock.now)
+    _fill_heater_history(storage, clock.now)
+    engine.set_vacation(True)
+    commands_before = list(rf.commands)
+
+    sensor.reading = SensorReading(19.6, 50.0)
+    clock.advance(1300)
+    engine.tick(clock.now)
+    assert rf.commands == commands_before
+    supervision = engine.status()["rf_supervision"]
+    assert supervision["confirmed"] is True
+    assert supervision["retry_count"] == 0
+    assert supervision["model_false_off_detected"] is False
+
+
 def test_fast_rf_retries_cover_short_on_pulse(make_engine, clock, config):
     config.rf.retry_count = 3
     config.rf.retry_interval_s = 20
