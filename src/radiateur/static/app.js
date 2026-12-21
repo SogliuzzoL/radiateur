@@ -105,9 +105,127 @@ function formatDuration(seconds) {
   return min ? `${hours} h ${min} min` : `${hours} h`;
 }
 
+function formatSigned(value, digits = 2) {
+  const number = Number(value) || 0;
+  const text = Math.abs(number).toFixed(digits).replace(".", ",");
+  return `${number >= 0 ? "+" : "−"}${text}`;
+}
+
+function describeState(status) {
+  const temp = status.temperature;
+  const setpoint = status.target_setpoint;
+  const safety = status.safety || {};
+  const controller = status.controller || {};
+  const pid = controller.pid || {};
+  const tempText =
+    temp === null || temp === undefined ? "--" : `${Number(temp).toFixed(1).replace(".", ",")} °C`;
+  const setpointText =
+    setpoint === null || setpoint === undefined
+      ? "--"
+      : `${Number(setpoint).toFixed(1).replace(".", ",")} °C`;
+
+  if (safety.sensor_fault) {
+    return {
+      title: "Radiateur forcé à l'arrêt",
+      detail: "Le capteur de température est indisponible. Le chauffage reste coupé par sécurité.",
+      tone: "warn",
+    };
+  }
+  if (safety.overheat_lock) {
+    return {
+      title: "Radiateur coupé par sécurité",
+      detail: "La température a dépassé le seuil de surchauffe. Réarme la sécurité après refroidissement.",
+      tone: "warn",
+    };
+  }
+  if (safety.max_duration_lock) {
+    return {
+      title: "Durée maximale de chauffe atteinte",
+      detail: "Le radiateur est coupé jusqu'au réarmement manuel de la sécurité.",
+      tone: "warn",
+    };
+  }
+  if (status.mode === "vacation") {
+    return {
+      title: "Mode vacances actif",
+      detail: "Le radiateur est coupé jusqu'à la fin des vacances.",
+      tone: "off",
+    };
+  }
+  if (setpoint === null || setpoint === undefined) {
+    return {
+      title: "Aucune consigne active",
+      detail: "Le radiateur reste éteint tant qu'aucune consigne n'est appliquée.",
+      tone: "off",
+    };
+  }
+
+  const modePrefix =
+    status.mode === "away" ? "Mode absent. " : status.mode === "sleep" ? "Mode sommeil. " : "";
+
+  if (controller.mode === "pid") {
+    const duty = Number(pid.duty || 0);
+    const dutyPct = Math.round(duty * 100);
+    const scheduledDuty = Number(pid.scheduled_duty ?? duty);
+    const periodMinutes = Math.max(1, Math.round(Number(pid.period_s || 900) / 60));
+    const windowLabel =
+      controller.pwm_mode === "sliding"
+        ? `fenêtre glissante de ${periodMinutes} min, bande ±${Number(pid.sliding_band_s || 30)} s`
+        : `fenêtre fixe de ${periodMinutes} min`;
+    if (status.heater_on) {
+      const relation =
+        Number(pid.error_c || 0) >= 0
+          ? `La température (${tempText}) est sous la consigne (${setpointText}).`
+          : `La température (${tempText}) est au-dessus de la consigne (${setpointText}), un cycle de chauffe est encore actif.`;
+      return {
+        title: "Chauffe en cours",
+        detail: `${modePrefix}${relation} Le PID demande ${dutyPct} % de puissance (${windowLabel}).`,
+        tone: "heat",
+      };
+    }
+    if (scheduledDuty <= 0.0001 || dutyPct === 0) {
+      if (Number(pid.error_c || 0) <= 0) {
+        return {
+          title: "Radiateur éteint, consigne atteinte",
+          detail: `${modePrefix}La température (${tempText}) est au-dessus de la consigne (${setpointText}). Le PID demande 0 % de puissance.`,
+          tone: "off",
+        };
+      }
+      return {
+        title: "Radiateur éteint",
+        detail: `${modePrefix}Le PID demande 0 % de puissance pour le moment.`,
+        tone: "off",
+      };
+    }
+    return {
+      title: "Radiateur en pause dans son cycle",
+      detail: `${modePrefix}Le PID demande ${dutyPct} % de puissance, réparti en créneaux ON/OFF sur une ${windowLabel}.`,
+      tone: "wait",
+    };
+  }
+
+  if (status.heater_on) {
+    return {
+      title: "Chauffe en cours",
+      detail: `${modePrefix}Hystérésis : la température (${tempText}) est sous le seuil bas de la consigne (${setpointText}).`,
+      tone: "heat",
+    };
+  }
+  return {
+    title: "Radiateur éteint",
+    detail: `${modePrefix}Hystérésis : la température (${tempText}) a atteint le seuil haut de la consigne (${setpointText}).`,
+    tone: "off",
+  };
+}
+
 function renderStatus(status) {
   currentStatus = status;
   $("last-sync").textContent = `Mis à jour : ${new Date().toLocaleTimeString("fr-FR")}`;
+  const state = describeState(status);
+  const stateCard = $("state-card");
+  stateCard.className = `card state-card state-${state.tone}`;
+  $("state-title").textContent = state.title;
+  $("state-detail").textContent = state.detail;
   const temp = status.temperature;
   $("temperature").textContent =
     temp === null || temp === undefined ? "--" : Number(temp).toFixed(1);
@@ -128,22 +246,34 @@ function renderStatus(status) {
   const reason = REASON_LABELS[status.reason] || status.reason || "--";
   $("status-detail").textContent = `Régulation : ${reason}`;
   const rf = status.rf_supervision || {};
-  let rfText = "Signal RF : --";
+  let rfText = "RF : --";
   if (rf.command) {
-    const cmd = rf.command === "on" ? "ALLUMAGE" : "ARRÊT";
+    const cmd = rf.command === "on" ? "ON" : "OFF";
     const delta =
       rf.temperature_delta_c === null || rf.temperature_delta_c === undefined
         ? ""
-        : ` (Δ ${rf.temperature_delta_c >= 0 ? "+" : ""}${Number(rf.temperature_delta_c).toFixed(2)} °C)`;
-    let state = "";
-    if (rf.confirmed === true) state = "confirmé par la température";
-    else if (rf.confirmed === false) state = "en attente de confirmation";
-    else state = "en cours de vérification";
-    const retries = rf.retry_count ? ` · renvoyé ${rf.retry_count} fois` : "";
+        : ` · Δ ${formatSigned(rf.temperature_delta_c, 2)} °C`;
+    let state = "en vérification";
+    if (rf.confirmed === true) state = "confirmé";
+    else if (rf.confirmed === false) state = "en attente";
+    const retries = rf.retry_count ? ` · ${rf.retry_count} renvois` : "";
     const modelNote = rf.model_false_off_detected ? " · faux positif OFF détecté" : "";
-    rfText = `Signal RF ${cmd} : ${state}${delta}${retries}${modelNote}`;
+    rfText = `RF ${cmd} : ${state}${delta}${retries}${modelNote}`;
   }
   $("rf-supervision").textContent = rfText;
+  const modelTag = $("model-supervision");
+  if (
+    rf.command === "off" &&
+    rf.model_residual_c !== null &&
+    rf.model_residual_c !== undefined
+  ) {
+    modelTag.hidden = false;
+    modelTag.textContent =
+      `Modèle thermique : attendu ${formatSigned(rf.model_expected_delta_c, 2)} °C` +
+      ` · résidu ${formatSigned(rf.model_residual_c, 2)} °C`;
+  } else {
+    modelTag.hidden = true;
+  }
   $("last-reading").textContent = status.last_valid_reading_at
     ? `Dernière lecture : ${formatDateTime(status.last_valid_reading_at)}`
     : "Aucune lecture valide pour le moment";
@@ -179,6 +309,20 @@ function renderStatus(status) {
   const controllerBadge = $("controller-badge");
   controllerBadge.textContent = isPid ? "PID duty cycle" : "Hystérésis";
   controllerBadge.classList.toggle("active", isPid);
+  const pidSummary = $("pid-summary");
+  if (isPid) {
+    const pwmMode = controller.pwm_mode || "fixed";
+    const periodS = Number(pid.period_s || 900);
+    const windowText =
+      pwmMode === "sliding"
+        ? `fenêtre glissante ${formatDuration(periodS)}, bande ±${Number(pid.sliding_band_s || 30)} s`
+        : `fenêtre fixe ${formatDuration(periodS)}`;
+    pidSummary.textContent =
+      `PID duty cycle · ${windowText} · Kp ${Number(pid.kp || 0)}` +
+      ` · Ki ${Number(pid.ki || 0)} /min · Kd ${Number(pid.kd || 0)}`;
+  } else {
+    pidSummary.textContent = "Hystérésis : chauffage par seuils autour de la consigne.";
+  }
   const pidLive = $("pid-live");
   pidLive.classList.toggle("inactive", !isPid);
   const stats = $("pid-stats");
@@ -210,10 +354,9 @@ function renderStatus(status) {
       pwmMode === "sliding" ? "ON fenêtre" : "Période écoulée",
       `${formatDuration(elapsedS)} / ${formatDuration(periodS)}`,
     );
-    addStat("u(t)", Number(pid.duty || 0).toFixed(2));
     addStat("Intégrale", Number(pid.integral || 0).toFixed(2));
     $("pid-info").textContent =
-      `Erreur ${Number(pid.error_c || 0) >= 0 ? "+" : ""}${Number(pid.error_c || 0).toFixed(2)} °C` +
+      `Erreur ${formatSigned(pid.error_c, 2)} °C` +
       ` · Kp ${Number(pid.kp || 0)} · Ki ${Number(pid.ki || 0)} · Kd ${Number(pid.kd || 0)}`;
   } else {
     dutyBar.style.width = "0%";
@@ -286,14 +429,17 @@ async function renderEvents() {
     const payload = await api("/api/events?limit=25");
     const list = $("events-list");
     list.innerHTML = "";
-    if (!payload.events.length) {
+    const visibleEvents = payload.events.filter(
+      (event) => !(event.type === "rf_retry" && event.message.includes("renvoi rapide")),
+    );
+    if (!visibleEvents.length) {
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "Aucun événement pour le moment.";
       list.appendChild(li);
       return;
     }
-    payload.events.forEach((event) => {
+    visibleEvents.forEach((event) => {
       const li = document.createElement("li");
       const time = document.createElement("time");
       time.textContent = formatDateTime(event.ts);

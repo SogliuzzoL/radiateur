@@ -53,8 +53,21 @@
         <div class="metric-value">
           <span id="humidity">--</span><span class="unit">%</span>
         </div>
-        <span class="muted small" id="rf-supervision">Signal RF : --</span>
+        <span class="muted small">Humidité relative</span>
       </article>
+    </section>
+
+    <section class="card state-card" id="state-card" aria-live="polite">
+      <span class="state-led" aria-hidden="true"></span>
+      <div class="state-copy">
+        <span class="state-eyebrow">État actuel</span>
+        <h2 id="state-title">--</h2>
+        <p class="state-detail" id="state-detail">--</p>
+      </div>
+      <div class="state-tags">
+        <span class="state-tag" id="rf-supervision">RF : --</span>
+        <span class="state-tag" id="model-supervision" hidden>Modèle thermique : --</span>
+      </div>
     </section>
 
     <section id="alert-zone" class="alerts" aria-live="polite"></section>
@@ -90,43 +103,11 @@
         <div class="card-head">
           <div>
             <h2>Régulation</h2>
-            <p class="muted small">Contrôleur et réglages du duty cycle</p>
+            <p class="muted small">Puissance demandée et réglages</p>
           </div>
           <span class="hint-badge" id="controller-badge">--</span>
         </div>
-        <form id="control-form" class="form-grid">
-          <label>Mode
-            <select id="ctrl-mode">
-              <option value="hysteresis">Hystérésis</option>
-              <option value="pid">PID (duty cycle)</option>
-            </select>
-          </label>
-          <label>Période PWM
-            <select id="ctrl-period">
-              <option value="900">15 min</option>
-              <option value="3600">1 h</option>
-            </select>
-          </label>
-          <label>Fenêtre PWM
-            <select id="ctrl-pwm-mode">
-              <option value="fixed">Fixe</option>
-              <option value="sliding">Glissante</option>
-            </select>
-          </label>
-          <label>Bande glissante (s)
-            <input id="pid-sliding-band" type="number" step="5" min="5" max="120">
-          </label>
-          <label>Kp
-            <input id="pid-kp" type="number" step="0.01" min="0" max="10">
-          </label>
-          <label>Ki (/min)
-            <input id="pid-ki" type="number" step="0.001" min="0" max="10">
-          </label>
-          <label>Kd
-            <input id="pid-kd" type="number" step="0.01" min="0" max="10">
-          </label>
-          <button type="submit" class="btn primary">Appliquer</button>
-        </form>
+        <div class="setting-summary" id="pid-summary">--</div>
 
         <div class="pid-live" id="pid-live">
           <div class="pid-live-head">
@@ -139,6 +120,43 @@
           <div class="pid-stats" id="pid-stats"></div>
           <p class="muted small" id="pid-info">--</p>
         </div>
+
+        <details class="advanced" id="pid-settings">
+          <summary>Modifier les réglages PID et PWM</summary>
+          <form id="control-form" class="form-grid">
+            <label>Mode
+              <select id="ctrl-mode">
+                <option value="hysteresis">Hystérésis</option>
+                <option value="pid">PID (duty cycle)</option>
+              </select>
+            </label>
+            <label>Période PWM
+              <select id="ctrl-period">
+                <option value="900">15 min</option>
+                <option value="3600">1 h</option>
+              </select>
+            </label>
+            <label>Fenêtre PWM
+              <select id="ctrl-pwm-mode">
+                <option value="fixed">Fixe</option>
+                <option value="sliding">Glissante</option>
+              </select>
+            </label>
+            <label>Bande glissante (s)
+              <input id="pid-sliding-band" type="number" step="5" min="5" max="120">
+            </label>
+            <label>Kp
+              <input id="pid-kp" type="number" step="0.01" min="0" max="10">
+            </label>
+            <label>Ki (/min)
+              <input id="pid-ki" type="number" step="0.001" min="0" max="10">
+            </label>
+            <label>Kd
+              <input id="pid-kd" type="number" step="0.01" min="0" max="10">
+            </label>
+            <button type="submit" class="btn primary">Appliquer</button>
+          </form>
+        </details>
 
         <details class="help">
           <summary>Comment fonctionne le PID ?</summary>
@@ -214,7 +232,7 @@
       <div class="card-head">
         <div>
           <h2>Derniers événements</h2>
-          <p class="muted small">Changements de mode, commandes RF et sécurités</p>
+          <p class="muted small">Changements de mode, commandes RF et sécurités · renvois rapides masqués</p>
         </div>
       </div>
       <ul id="events-list" class="events"></ul>
