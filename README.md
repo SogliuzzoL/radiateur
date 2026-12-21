@@ -9,7 +9,7 @@ Thermostat local pour radiateur piloté en RF 433 MHz sur Raspberry Pi, avec dé
 - Détection de présence du téléphone par adresse MAC sur le Wi-Fi local, délai de confirmation configurable ; sans téléphone détecté au démarrage, le mode absent est appliqué immédiatement (sécurité après coupure de courant).
 - Sécurités : extinction au démarrage, coupure si capteur muet, protection surchauffe, verrou de durée maximale de chauffe réarmable.
 - Supervision RF par la température : après un allumage, le signal ON est renvoyé si la température ne monte pas assez vite ; après un arrêt, le signal OFF est renvoyé si la température continue de monter anormalement. L'état de confirmation et le nombre de renvois sont affichés dans l'UI et les événements.
-- Interface web locale responsive : état, consignes, présence, sommeil, vacances, graphiques 30 min / 1 h / 24 h / 7 j, événements.
+- Interface web locale responsive : état, consignes, présence, sommeil, vacances, graphiques 30 min / 1 h / 3 h / 6 h / 24 h / 7 j, événements.
 - Historique SQLite local avec purge configurable.
 - Service systemd fourni dans `deploy/radiateur.service`.
 

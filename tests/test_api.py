@@ -24,6 +24,8 @@ def test_index_static_status_and_health(make_engine, clock):
     assert "Radiateur" in response.text
     assert 'data-hours="0.5">30 min<' in response.text
     assert 'data-hours="1">1 h<' in response.text
+    assert 'data-hours="3">3 h<' in response.text
+    assert 'data-hours="6">6 h<' in response.text
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/style.css").status_code == 200
 
@@ -124,6 +126,8 @@ def test_history_and_events_endpoints(make_engine, clock):
     one_hour = client.get("/api/history?hours=1")
     assert one_hour.status_code == 200
     assert one_hour.json()["hours"] == 1.0
+    assert client.get("/api/history?hours=3").status_code == 200
+    assert client.get("/api/history?hours=6").status_code == 200
     assert client.get("/api/history?hours=0.4").status_code == 422
     assert client.get("/api/history?hours=0").status_code == 422
     assert client.get("/api/history?hours=99999").status_code == 422
