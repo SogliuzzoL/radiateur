@@ -1,3 +1,3 @@
 """Thermostat local pour radiateur piloté en RF 433 MHz."""
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"
