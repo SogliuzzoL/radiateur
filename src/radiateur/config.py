@@ -43,6 +43,15 @@ class RfConfig(BaseModel):
         return self
 
 
+class ThermalModelConfig(BaseModel):
+    enabled: bool = True
+    gain_c: float = Field(default=1.974, gt=0, le=20)
+    tau_s: float = Field(default=4080.0, gt=0, le=36000)
+    delay_s: float = Field(default=720.0, ge=0, le=3600)
+    false_off_delta_c: float = Field(default=0.3, ge=0.1, le=2.0)
+    history_window_s: float = Field(default=21600.0, ge=1800, le=86400)
+
+
 class PresenceConfig(BaseModel):
     enabled: bool = True
     phone_mac: str = Field(default="AA:BB:CC:DD:EE:FF")
@@ -129,6 +138,7 @@ class AppConfig(BaseModel):
     sensor: SensorConfig = Field(default_factory=SensorConfig)
     rf: RfConfig
     presence: PresenceConfig = Field(default_factory=PresenceConfig)
+    thermal: ThermalModelConfig = Field(default_factory=ThermalModelConfig)
     thermostat: ThermostatConfig = Field(default_factory=ThermostatConfig)
     pid: PidConfig = Field(default_factory=PidConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
